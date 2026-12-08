@@ -193,7 +193,7 @@ fun TransactionsScreen(viewModel: MoneyTrackViewModel) {
                         val prefix = when (tx.type) {
                             TransactionType.INCOME -> "+"
                             TransactionType.EXPENSE -> "-"
-                            TransactionType.TRANSFER -> "\u21C4 "
+                            TransactionType.TRANSFER -> "Transfer: "
                         }
                         val fromAccName = accountMap[tx.accountId]?.name ?: "Account"
                         val toAccName = tx.toAccountId?.let { accountMap[it]?.name }
@@ -230,14 +230,14 @@ fun TransactionsScreen(viewModel: MoneyTrackViewModel) {
                                             tx.category
                                         }
                                         Text(
-                                            text = "$subText \u2022 ${tx.paymentMethod.label}",
+                                            text = "$subText - ${tx.paymentMethod.label}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         val routeText = if (tx.type == TransactionType.TRANSFER && toAccName != null) {
-                                            "$fromAccName \u2192 $toAccName \u2022 ${DateUtils.formatDate(tx.dateMillis)}"
+                                            "$fromAccName to $toAccName - ${DateUtils.formatDate(tx.dateMillis)}"
                                         } else {
-                                            "$fromAccName \u2022 ${DateUtils.formatDate(tx.dateMillis)}"
+                                            "$fromAccName - ${DateUtils.formatDate(tx.dateMillis)}"
                                         }
                                         Text(
                                             text = routeText,
@@ -416,7 +416,7 @@ private fun TransactionEditorDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("Amount (\u20B9)") },
+                    label = { Text("Amount in INR") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -424,214 +424,119 @@ private fun TransactionEditorDialog(
 
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { titl                                          )
-                                            if (tx.recurrence != RecurrenceFrequency.NONE) {
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Icon(
-                                                    imageVector = Icons.Default.Repeat,
-                                                    contentDescription = "Recurring",
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        }
-                                        val subText = if (tx.subcategory.isNotBlank()) {
-                                            "${tx.category} (${tx.subcategory})"
-                                        } else {
-                                            tx.category
-                                        }
-                                        Text(
-                                            text = "$subText • ${tx.paymentMethod.label}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        val routeText = if (tx.type == TransactionType.TRANSFER && toAccName != null) {
-                                            "$fromAccName → $toAccName • ${DateUtils.formatDate(tx.dateMillis)}"
-                                        } else {
-                                            "$fromAccName • ${DateUtils.formatDate(tx.dateMillis)}"
-                                        }
-                                        Text(
-                                            text = routeText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (tx.notes.isNotBlank()) {
-                                            Text(
-                                                text = "Note: ${tx.notes}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
+                    onValueChange = { title = it },
+                    label = { Text("Title / Description") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "$prefix${CurrencyUtils.formatInr(tx.amount)}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = amountColor
-                                        )
-                                        Row {
-                                            IconButton(
-                                                onClick = {
-                                                    editingTransaction = tx
-                                                    showEditorDialog = true
-                                                }
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Edit,
-                                                    contentDescription = "Edit",
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            IconButton(onClick = { viewModel.deleteTransaction(tx) }) {
-                                                Icon(
-                                                    Icons.Default.Delete,
-                                                    contentDescription = "Delete",
-                                                    tint = ExpenseRedLight
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                if (selectedType != TransactionType.TRANSFER) {
+                    SelectorDropdown(
+                        label = "Category",
+                        options = availableCategories,
+                        selectedOption = selectedCategory,
+                        optionLabel = { it },
+                        onOptionSelected = { selectedCategory = it }
+                    )
+
+                    SelectorDropdown(
+                        label = "Subcategory",
+                        options = subcategories,
+                        selectedOption = selectedSubcategory,
+                        optionLabel = { it },
+                        onOptionSelected = { selectedSubcategory = it }
+                    )
+                }
+
+                SelectorDropdown(
+                    label = "Payment Method",
+                    options = PaymentMethod.entries,
+                    selectedOption = selectedMethod,
+                    optionLabel = { it.label },
+                    onOptionSelected = { selectedMethod = it }
+                )
+
+                if (selectedType == TransactionType.EXPENSE && selectedMethod == PaymentMethod.CREDIT_CARD && creditCards.isNotEmpty()) {
+                    SelectorDropdown(
+                        label = "Credit Card",
+                        options = creditCards,
+                        selectedOption = selectedCard,
+                        optionLabel = { "${it.cardName} (${it.bankName})" },
+                        onOptionSelected = { selectedCard = it }
+                    )
+                } else {
+                    SelectorDropdown(
+                        label = if (selectedType == TransactionType.TRANSFER) "From Account" else "Account",
+                        options = accounts,
+                        selectedOption = selectedAccount,
+                        optionLabel = { "${it.name} (${CurrencyUtils.formatInr(it.currentBalance, false)})" },
+                        onOptionSelected = { selectedAccount = it }
+                    )
+                }
+
+                if (selectedType == TransactionType.TRANSFER) {
+                    SelectorDropdown(
+                        label = "To Account",
+                        options = accounts,
+                        selectedOption = selectedToAccount,
+                        optionLabel = { "${it.name} (${CurrencyUtils.formatInr(it.currentBalance, false)})" },
+                        onOptionSelected = { selectedToAccount = it }
+                    )
+                }
+
+                DateSelectorField(
+                    label = "Date (DD/MM/YYYY)",
+                    selectedMillis = dateMillis,
+                    onDateSelected = { dateMillis = it }
+                )
+
+                SelectorDropdown(
+                    label = "Repeat / Recurring",
+                    options = RecurrenceFrequency.entries,
+                    selectedOption = selectedRecurrence,
+                    optionLabel = { it.label },
+                    onOptionSelected = { selectedRecurrence = it }
+                )
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (Optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val parsedAmount = CurrencyUtils.parseAmount(amountText)
+                    val accId = selectedAccount?.id ?: return@TextButton
+                    if (parsedAmount > BigDecimal.ZERO) {
+                        onSave(
+                            title.ifBlank { selectedCategory },
+                            parsedAmount,
+                            selectedType,
+                            selectedCategory,
+                            selectedSubcategory,
+                            selectedMethod,
+                            accId,
+                            if (selectedType == TransactionType.TRANSFER) selectedToAccount?.id else null,
+                            if (selectedMethod == PaymentMethod.CREDIT_CARD) selectedCard?.id else null,
+                            dateMillis,
+                            notes,
+                            selectedRecurrence
+                        )
                     }
                 }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
             }
         }
-    }
-
-    if (showEditorDialog) {
-        TransactionEditorDialog(
-            existing = editingTransaction,
-            accounts = accounts,
-            creditCards = creditCards,
-            onDismiss = { showEditorDialog = false },
-            onSave = { title, amount, type, category, subcat, method, accId, toAccId, cardId, dateMillis, notes, recurrence ->
-                viewModel.saveTransaction(
-                    existingId = editingTransaction?.id,
-                    title = title,
-                    amount = amount,
-                    type = type,
-                    category = category,
-                    subcategory = subcat,
-                    paymentMethod = method,
-                    accountId = accId,
-                    toAccountId = toAccId,
-                    creditCardId = cardId,
-                    dateMillis = dateMillis,
-                    notes = notes,
-                    recurrence = recurrence
-                )
-                showEditorDialog = false
-            }
-        )
-    }
+    )
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TransactionEditorDialog(
-    existing: TransactionEntity?,
-    accounts: List<AccountEntity>,
-    creditCards: List<CreditCardEntity>,
-    onDismiss: () -> Unit,
-    onSave: (
-        title: String,
-        amount: BigDecimal,
-        type: TransactionType,
-        category: String,
-        subcategory: String,
-        paymentMethod: PaymentMethod,
-        accountId: Long,
-        toAccountId: Long?,
-        creditCardId: Long?,
-        dateMillis: Long,
-        notes: String,
-        recurrence: RecurrenceFrequency
-    ) -> Unit
-) {
-    var selectedType by remember { mutableStateOf(existing?.type ?: TransactionType.EXPENSE) }
-    var title by remember { mutableStateOf(existing?.title ?: "") }
-    var amountText by remember { mutableStateOf(existing?.amount?.toPlainString() ?: "") }
-
-    val availableCategories = when (selectedType) {
-        TransactionType.INCOME -> CategoryDefaults.allIncomeCategoryNames
-        TransactionType.EXPENSE -> CategoryDefaults.allExpenseCategoryNames
-        TransactionType.TRANSFER -> listOf("Account Transfer")
-    }
-
-    var selectedCategory by remember(selectedType) {
-        mutableStateOf(
-            if (existing != null && existing.type == selectedType) existing.category
-            else availableCategories.first()
-        )
-    }
-
-    val subcategories = remember(selectedCategory, selectedType) {
-        if (selectedType == TransactionType.TRANSFER) listOf("Self Transfer")
-        else CategoryDefaults.subcategoriesFor(selectedCategory, selectedType == TransactionType.INCOME)
-    }
-
-    var selectedSubcategory by remember(selectedCategory, selectedType) {
-        mutableStateOf(
-            if (existing != null && existing.category == selectedCategory && existing.subcategory.isNotBlank())
-                existing.subcategory
-            else subcategories.firstOrNull() ?: "General"
-        )
-    }
-
-    var selectedMethod by remember { mutableStateOf(existing?.paymentMethod ?: PaymentMethod.UPI) }
-    var selectedAccount by remember {
-        mutableStateOf(accounts.find { it.id == existing?.accountId } ?: accounts.firstOrNull())
-    }
-    var selectedToAccount by remember {
-        mutableStateOf(
-            accounts.find { it.id == existing?.toAccountId }
-                ?: accounts.getOrNull(1)
-                ?: accounts.firstOrNull()
-        )
-    }
-    var selectedCard by remember {
-        mutableStateOf(creditCards.find { it.id == existing?.creditCardId } ?: creditCards.firstOrNull())
-    }
-    var dateMillis by remember { mutableLongStateOf(existing?.dateMillis ?: DateUtils.todayMillis()) }
-    var notes by remember { mutableStateOf(existing?.notes ?: "") }
-    var selectedRecurrence by remember { mutableStateOf(existing?.recurrence ?: RecurrenceFrequency.NONE) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(if (existing == null) "New Transaction" else "Edit Transaction")
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    TransactionType.entries.forEachIndexed { index, type ->
-                        SegmentedButton(
-                            selected = selectedType == type,
-                            onClick = { selectedType = type },
-                            shape = SegmentedButtonDefaults.itemShape(index, TransactionType.entries.size)
-                        ) {
-                            Text(type.label, maxLines = 1)
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it },
-                    label = { Text("Amount (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = title,
-              
+// EOF
