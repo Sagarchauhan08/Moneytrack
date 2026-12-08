@@ -24,7 +24,6 @@ import com.moneytrack.data.local.TransactionType
 import kotlinx.coroutines.flow.Flow
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.time.LocalDate
 
 class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
 
@@ -37,7 +36,6 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
     private val savingsAndInvestmentDao = database.savingsAndInvestmentDao()
     private val backupManager = BackupAndExportManager(database)
 
-    // Reactive Flows
     val allAccounts: Flow<List<AccountEntity>> = accountDao.observeAllAccounts()
     val allTransactions: Flow<List<TransactionEntity>> = transactionDao.observeAllTransactions()
     val allCategories: Flow<List<CategoryEntity>> = categoryDao.observeAllCategories()
@@ -57,10 +55,6 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
 
     fun observeBudgetsForMonth(month: Int, year: Int): Flow<List<BudgetEntity>> =
         budgetDao.observeBudgetsForMonth(month, year)
-
-    // =========================================================================
-    // ACCOUNTS & BALANCE HISTORY
-    // =========================================================================
 
     suspend fun addAccount(
         name: String,
@@ -114,10 +108,6 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
             )
         )
     }
-
-    // =========================================================================
-    // TRANSACTIONS (INCOME, EXPENSE, TRANSFER, RECURRING)
-    // =========================================================================
 
     suspend fun saveTransaction(
         existingId: Long? = null,
@@ -269,10 +259,6 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
         return DateUtils.toEpochMillis(next)
     }
 
-    // =========================================================================
-    // CUSTOM CATEGORIES
-    // =========================================================================
-
     suspend fun addCustomCategory(name: String, isIncome: Boolean, subcategories: List<String>) {
         categoryDao.insertCategory(
             CategoryEntity(
@@ -283,10 +269,6 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
             )
         )
     }
-
-    // =========================================================================
-    // LOANS & REDUCING-BALANCE EMI SCHEDULE
-    // =========================================================================
 
     suspend fun addLoan(
         name: String,
@@ -401,10 +383,6 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
         loanDao.deleteLoan(loan)
     }
 
-    // =========================================================================
-    // CREDIT CARDS & BILL PAYMENTS
-    // =========================================================================
-
     suspend fun addCreditCard(
         cardName: String,
         bankName: String,
@@ -473,258 +451,41 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
         creditCardDao.deleteCreditCard(card)
     }
 
-    // =========================================================================
-    // BUDGETS
-    // ======================================================================paymentMethod,
-                    accountId = template.accountId,
-                    toAccountId = template.toAccountId,
-                    creditCardId = template.creditCardId,
-                    dateMillis = nextDue,
-                    notes = template.notes,
-                    recurrence = RecurrenceFrequency.NONE
-                )
-                nextDue = computeNextRecurrenceMillis(nextDue, template.recurrence)
-                updatedTemplate = updatedTemplate.copy(nextRecurringDateMillis = nextDue)
-                iterations++
-            }
-            if (iterations > 0) {
-                transactionDao.updateTransaction(updatedTemplate)
-            }
-        }
-    }
-
-    private fun computeNextRecurrenceMillis(baseMillis: Long, freq: RecurrenceFrequency): Long {
-        val date = DateUtils.toLocalDate(baseMillis)
-        val nextDate = when (freq) {
-            RecurrenceFrequency.NONE -> date
-            RecurrenceFrequency.DAILY -> date.plusDays(1)
-            RecurrenceFrequency.WEEKLY -> date.plusWeeks(1)
-            RecurrenceFrequency.MONTHLY -> date.plusMonths(1)
-            RecurrenceFrequency.YEARLY -> date.plusYears(1)
-        }
-        return nextDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    }
-
-    // -------------------- LOANS & EMIs --------------------
-
-    suspend fun addLoan(
-        name: String,
-        lenderName: String,
-        principalAmount: BigDecimal,
-        annualInterestRate: BigDecimal,
-        tenureMonths: Int,
-        startDateMillis: Long,
-        linkedAccountId: Long?
-    ) {
-        val cleanPrincipal = principalAmount.setScale(2, RoundingMode.HALF_UP)
-        val cleanRate = annualInterestRate.setScale(2, RoundingMode.HALF_UP)
-        val emi = CurrencyUtils.calculateMonthlyEmi(cleanPrincipal, cleanRate, tenureMonths)
-        val firstEmiDate = DateUtils.toLocalDate(startDateMillis).plusMonths(1)
-            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-        loanDao.insertLoan(
-            LoanEntity(
-                name = name.trim(),
-                lenderName = lenderName.trim(),
-                principalAmount = cleanPrincipal,
-                annualInterestRate = cleanRate,
-                tenureMonths = tenureMonths,
-                emiAmount = emi,
-                remainingPrincipal = cleanPrincipal,
-                totalInterestPaid = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
-                emisPaidCount = 0,
-                startDateMillis = startDateMillis,
-                nextEmiDateMillis = firstEmiDate,
-                linkedAccountId = linkedAccountId,
-                isClosed = false
-            )
-        )
-    }
-
-    suspend fun recordLoanEmiPayment(
-        loan: LoanEntity,
-        customAmount: BigDecimal? = null,
-        paidDateMillis: Long = System.currentTimeMillis(),
-        deductFromAccountId: Long? = loan.linkedAccountId,
-        notes: String = ""
-    ) {
-        if (loan.isClosed || loan.remainingPrincipal <= BigDecimal.ZERO) return
-
-        db.withTransaction {
-            val monthlyRate = loan.annualInterestRate
-                .divide(BigDecimal("1200"), 10, RoundingMode.HALF_UP)
-            val interestForMonth = loan.remainingPrincipal
-                .multiply(monthlyRate)
-                .setScale(2, RoundingMode.HALF_UP)
-
-            val rawPayment = (customAmount ?: loan.emiAmount).setScale(2, RoundingMode.HALF_UP)
-            val maxNeeded = (loan.remainingPrincipal + interestForMonth).setScale(2, RoundingMode.HALF_UP)
-            val actualPaid = rawPayment.min(maxNeeded)
-
-            val principalComponent = (actualPaid - interestForMonth)
-                .max(BigDecimal.ZERO)
-                .setScale(2, RoundingMode.HALF_UP)
-            val newRemaining = (loan.remainingPrincipal - principalComponent)
-                .max(BigDecimal.ZERO)
-                .setScale(2, RoundingMode.HALF_UP)
-            val newInterestPaid = (loan.totalInterestPaid + interestForMonth)
-                .setScale(2, RoundingMode.HALF_UP)
-            val nextInstallmentNum = loan.emisPaidCount + 1
-            val isNowClosed = newRemaining.compareTo(BigDecimal.ZERO) == 0
-
-            val nextEmiDate = DateUtils.toLocalDate(loan.nextEmiDateMillis).plusMonths(1)
-                .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-            loanDao.updateLoan(
-                loan.copy(
-                    remainingPrincipal = newRemaining,
-                    totalInterestPaid = newInterestPaid,
-                    emisPaidCount = nextInstallmentNum,
-                    nextEmiDateMillis = nextEmiDate,
-                    isClosed = isNowClosed
-                )
-            )
-
-            loanDao.insertLoanPayment(
-                LoanPaymentEntity(
-                    loanId = loan.id,
-                    installmentNumber = nextInstallmentNum,
-                    emiPaid = actualPaid,
-                    principalComponent = principalComponent,
-                    interestComponent = interestForMonth,
-                    remainingPrincipalAfter = newRemaining,
-                    paidDateMillis = paidDateMillis,
-                    notes = notes.trim()
-                )
-            )
-
-            if (deductFromAccountId != null) {
-                transactionDao.insertTransaction(
-                    TransactionEntity(
-                        title = "${loan.name} - EMI #$nextInstallmentNum",
-                        amount = actualPaid,
-                        type = TransactionType.EXPENSE,
-                        category = "Loans & EMI",
-                        subcategory = loan.name,
-                        paymentMethod = PaymentMethod.AUTO_DEBIT,
-                        accountId = deductFromAccountId,
-                        dateMillis = paidDateMillis,
-                        notes = "Principal: ${CurrencyUtils.formatInr(principalComponent)}, Interest: ${CurrencyUtils.formatInr(interestForMonth)}"
-                    )
-                )
-                adjustAccountBalance(
-                    accountId = deductFromAccountId,
-                    delta = actualPaid.negate(),
-                    reason = "EMI Paid: ${loan.name} (#$nextInstallmentNum)"
-                )
-            }
-        }
-    }
-
-    suspend fun deleteLoan(loan: LoanEntity) {
-        loanDao.deleteLoan(loan)
-    }
-
-    // -------------------- CREDIT CARDS --------------------
-
-    suspend fun addCreditCard(
-        cardName: String,
-        bankName: String,
-        last4Digits: String,
-        creditLimit: BigDecimal,
-        outstandingAmount: BigDecimal,
-        billingCycleStartDay: Int,
-        statementDay: Int,
-        paymentDueDay: Int
-    ) {
-        creditCardDao.insertCreditCard(
-            CreditCardEntity(
-                cardName = cardName.trim(),
-                bankName = bankName.trim(),
-                last4Digits = last4Digits.trim(),
-                creditLimit = creditLimit.setScale(2, RoundingMode.HALF_UP),
-                outstandingAmount = outstandingAmount.setScale(2, RoundingMode.HALF_UP),
-                billingCycleStartDay = billingCycleStartDay.coerceIn(1, 31),
-                statementDay = statementDay.coerceIn(1, 31),
-                paymentDueDay = paymentDueDay.coerceIn(1, 31)
-            )
-        )
-    }
-
-    suspend fun payCreditCardBill(
-        card: CreditCardEntity,
-        amountPaid: BigDecimal,
-        fromAccountId: Long?,
-        paidDateMillis: Long = System.currentTimeMillis(),
-        notes: String = ""
-    ) {
-        db.withTransaction {
-            val cleanPaid = amountPaid.abs().setScale(2, RoundingMode.HALF_UP)
-            val newOutstanding = (card.outstandingAmount - cleanPaid)
-                .max(BigDecimal.ZERO)
-                .setScale(2, RoundingMode.HALF_UP)
-
-            creditCardDao.updateCreditCard(card.copy(outstandingAmount = newOutstanding))
-            creditCardDao.insertCardPayment(
-                CreditCardPaymentEntity(
-                    creditCardId = card.id,
-                    amountPaid = cleanPaid,
-                    fromAccountId = fromAccountId,
-                    paidDateMillis = paidDateMillis,
-                    notes = notes.trim()
-                )
-            )
-
-            if (fromAccountId != null) {
-                transactionDao.insertTransaction(
-                    TransactionEntity(
-                        title = "${card.cardName} Bill Payment",
-                        amount = cleanPaid,
-                        type = TransactionType.EXPENSE,
-                        category = "Loans & EMI",
-                        subcategory = "Credit Card Bill",
-                        paymentMethod = PaymentMethod.NET_BANKING,
-                        accountId = fromAccountId,
-                        dateMillis = paidDateMillis,
-                        notes = notes.trim()
-                    )
-                )
-                adjustAccountBalance(
-                    accountId = fromAccountId,
-                    delta = cleanPaid.negate(),
-                    reason = "Credit Card Bill: ${card.cardName}"
-                )
-            }
-        }
-    }
-
-    suspend fun deleteCreditCard(card: CreditCardEntity) {
-        creditCardDao.deleteCreditCard(card)
-    }
-
-    // -------------------- BUDGETS --------------------
-
     suspend fun saveBudget(
-        existingId: Long? = null,
         category: String,
         limitAmount: BigDecimal,
         month: Int,
         year: Int,
         alertThresholdPercent: Int = 80
     ) {
-        val budget = BudgetEntity(
-            id = existingId ?: 0L,
-            category = category,
-            limitAmount = limitAmount.setScale(2, RoundingMode.HALF_UP),
-            month = month,
-            year = year,
-            alertThresholdPercent = alertThresholdPercent.coerceIn(10, 100)
+        budgetDao.insertBudget(
+            BudgetEntity(
+                category = category,
+                limitAmount = limitAmount.setScale(2, RoundingMode.HALF_UP),
+                month = month,
+                year = year,
+                alertThresholdPercent = alertThresholdPercent.coerceIn(10, 100)
+            )
         )
-        budgetDao.insertBudget(budget)
     }
 
     suspend fun deleteBudget(budget: BudgetEntity) {
         budgetDao.deleteBudget(budget)
     }
 
-    // ----------
+    suspend fun saveSavingsGoal(
+        existingId: Long? = null,
+        name: String,
+        targetAmount: BigDecimal,
+        savedAmount: BigDecimal,
+        targetDateMillis: Long?,
+        notes: String
+    ) {
+        savingsAndInvestmentDao.insertSavingsGoal(
+            SavingsGoalEntity(
+                id = existingId ?: 0L,
+                name = name.trim(),
+                targetAmount = targetAmount.setScale(2, RoundingMode.HALF_UP),
+                savedAmount = savedAmount.setScale(2, RoundingMode.HALF_UP),
+                targetDateMillis = targetDateMillis,
+                notes = notes.trim(
