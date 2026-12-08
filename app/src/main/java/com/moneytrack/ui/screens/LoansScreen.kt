@@ -230,7 +230,7 @@ private fun LoanCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${loan.lenderName} \u2022 ${loan.annualInterestRate}% p.a. \u2022 ${loan.tenureMonths} mos",
+                        text = "${loan.lenderName} | ${loan.annualInterestRate}% p.a. | ${loan.tenureMonths} mos",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -384,7 +384,7 @@ private fun AddLoanDialog(
                 OutlinedTextField(
                     value = principalText,
                     onValueChange = { principalText = it },
-                    label = { Text("Principal Amount (\u20B9)") },
+                    label = { Text("Principal Amount in INR") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -485,4 +485,136 @@ private fun PayEmiDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Remaining Principal: ${CurrencyUtils.formatInr(loan.remainingPrincipal)}",
-                    style = MaterialTheme.typogra
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("EMI / Prepayment in INR") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (accounts.isNotEmpty()) {
+                    SelectorDropdown(
+                        label = "Pay From Account",
+                        options = accounts,
+                        selectedOption = selectedAccount,
+                        optionLabel = { "${it.name} (${CurrencyUtils.formatInr(it.currentBalance, false)})" },
+                        onOptionSelected = { selectedAccount = it }
+                    )
+                }
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val parsed = CurrencyUtils.parseAmount(amountText)
+                if (parsed > BigDecimal.ZERO) {
+                    onConfirmPay(parsed, selectedAccount?.id, notes)
+                }
+            }) {
+                Text("Confirm Payment")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun LoanScheduleAndHistoryDialog(
+    loan: LoanEntity,
+    viewModel: MoneyTrackViewModel,
+    onDismiss: () -> Unit
+) {
+    val payments by viewModel.observeLoanPayments(loan.id)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val upcomingSchedule = remember(loan) {
+        val list = mutableListOf<Triple<Int, BigDecimal, BigDecimal>>()
+        var bal = loan.remainingPrincipal
+        val monthlyRate = loan.annualInterestRate.divide(BigDecimal("1200"), 10, RoundingMode.HALF_UP)
+        var inst = loan.emisPaidCount + 1
+        while (bal > BigDecimal.ZERO && inst <= loan.tenureMonths + 12) {
+            val interest = bal.multiply(monthlyRate).setScale(2, RoundingMode.HALF_UP)
+            val totalDue = (bal + interest).setScale(2, RoundingMode.HALF_UP)
+            val pay = loan.emiAmount.min(totalDue)
+            val principalPart = (pay - interest).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+            bal = (bal - principalPart).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+            list.add(Triple(inst, principalPart, interest))
+            inst++
+        }
+        list
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${loan.name} Schedule & History") },
+        text = {
+            LazyColumn(
+                modifier = Modifier.height(360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (payments.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Paid Installments (${payments.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = IncomeGreenLight
+                        )
+                    }
+                    items(payments) { p ->
+                        Card(shape = RoundedCornerShape(10.dp)) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "EMI #${p.installmentNumber} | ${CurrencyUtils.formatInr(p.emiPaid)} (${DateUtils.formatDate(p.paidDateMillis)})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Principal: ${CurrencyUtils.formatInr(p.principalComponent)} | Interest: ${CurrencyUtils.formatInr(p.interestComponent)}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "Upcoming Amortization Schedule",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                items(upcomingSchedule.take(24)) { (num, prin, intr) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("EMI #$num", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = "P: ${CurrencyUtils.formatInr(prin, false)} | I: ${CurrencyUtils.formatInr(intr, false)}",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+// EOF
