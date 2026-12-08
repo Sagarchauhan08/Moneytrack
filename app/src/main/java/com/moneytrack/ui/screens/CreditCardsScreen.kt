@@ -435,4 +435,3 @@ private fun PayCreditCardDialog(
         title = { Text("Pay ${card.cardName} Bill") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-     
