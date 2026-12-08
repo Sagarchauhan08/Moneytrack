@@ -488,4 +488,82 @@ class MoneyTrackRepository(private val database: MoneyTrackDatabase) {
                 targetAmount = targetAmount.setScale(2, RoundingMode.HALF_UP),
                 savedAmount = savedAmount.setScale(2, RoundingMode.HALF_UP),
                 targetDateMillis = targetDateMillis,
-                notes = notes.trim(
+                notes = notes.trim()
+            )
+        )
+    }
+
+    suspend fun contributeToSavingsGoal(
+        goal: SavingsGoalEntity,
+        amount: BigDecimal,
+        fromAccountId: Long?
+    ) {
+        database.withTransaction {
+            val updatedSaved = (goal.savedAmount + amount).setScale(2, RoundingMode.HALF_UP)
+            savingsAndInvestmentDao.updateSavingsGoal(goal.copy(savedAmount = updatedSaved))
+
+            if (fromAccountId != null) {
+                val tx = TransactionEntity(
+                    title = "Savings Goal: ${goal.name}",
+                    amount = amount.setScale(2, RoundingMode.HALF_UP),
+                    type = TransactionType.EXPENSE,
+                    category = "Investments & Savings",
+                    subcategory = "Goal Savings",
+                    paymentMethod = PaymentMethod.UPI,
+                    accountId = fromAccountId,
+                    dateMillis = DateUtils.todayMillis(),
+                    notes = "Added to ${goal.name}"
+                )
+                transactionDao.insertTransaction(tx)
+                adjustAccountBalance(fromAccountId, amount.negate(), "Goal: ${goal.name}")
+            }
+        }
+    }
+
+    suspend fun deleteSavingsGoal(goal: SavingsGoalEntity) {
+        savingsAndInvestmentDao.deleteSavingsGoal(goal)
+    }
+
+    suspend fun saveInvestment(
+        existingId: Long? = null,
+        name: String,
+        type: InvestmentType,
+        investedAmount: BigDecimal,
+        currentValue: BigDecimal,
+        sipAmount: BigDecimal = BigDecimal.ZERO,
+        sipDayOfMonth: Int? = null,
+        units: String = "",
+        notes: String = ""
+    ) {
+        savingsAndInvestmentDao.insertInvestment(
+            InvestmentEntity(
+                id = existingId ?: 0L,
+                name = name.trim(),
+                type = type,
+                investedAmount = investedAmount.setScale(2, RoundingMode.HALF_UP),
+                currentValue = currentValue.setScale(2, RoundingMode.HALF_UP),
+                sipAmount = sipAmount.setScale(2, RoundingMode.HALF_UP),
+                sipDayOfMonth = sipDayOfMonth,
+                units = units.trim(),
+                notes = notes.trim()
+            )
+        )
+    }
+
+    suspend fun deleteInvestment(investment: InvestmentEntity) {
+        savingsAndInvestmentDao.deleteInvestment(investment)
+    }
+
+    suspend fun generateTransactionsCsv(): String {
+        return backupManager.exportTransactionsToCsv()
+    }
+
+    suspend fun generateFullBackupJson(): String {
+        return backupManager.exportFullBackupJson()
+    }
+
+    suspend fun restoreFullBackupJson(json: String): Result<String> {
+        return backupManager.importFullBackupJson(json)
+    }
+}
+// EOF
