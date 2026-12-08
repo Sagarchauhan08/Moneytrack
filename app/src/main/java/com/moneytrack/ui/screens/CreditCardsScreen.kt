@@ -172,7 +172,7 @@ fun CreditCardsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    val digits = if (card.last4Digits.isNotBlank()) " \u2022\u2022\u2022\u2022 ${card.last4Digits}" else ""
+                                    val digits = if (card.last4Digits.isNotBlank()) " xxxx ${card.last4Digits}" else ""
                                     Text(
                                         text = "${card.cardName}$digits",
                                         style = MaterialTheme.typography.titleMedium,
@@ -236,7 +236,7 @@ fun CreditCardsScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Cycle: Day ${card.billingCycleStartDay} \u2022 Statement: Day ${card.statementDay} \u2022 Due: Day ${card.paymentDueDay}",
+                                text = "Cycle: Day ${card.billingCycleStartDay} | Statement: Day ${card.statementDay} | Due: Day ${card.paymentDueDay}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -352,7 +352,7 @@ private fun AddCreditCardDialog(
                 OutlinedTextField(
                     value = limitText,
                     onValueChange = { limitText = it },
-                    label = { Text("Total Credit Limit (\u20B9)") },
+                    label = { Text("Total Credit Limit in INR") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -360,7 +360,7 @@ private fun AddCreditCardDialog(
                 OutlinedTextField(
                     value = outstandingText,
                     onValueChange = { outstandingText = it },
-                    label = { Text("Current Outstanding (\u20B9)") },
+                    label = { Text("Current Outstanding in INR") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -435,3 +435,106 @@ private fun PayCreditCardDialog(
         title = { Text("Pay ${card.cardName} Bill") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Current Outstanding: ${CurrencyUtils.formatInr(card.outstandingAmount)}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Payment Amount in INR") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (accounts.isNotEmpty()) {
+                    SelectorDropdown(
+                        label = "Pay From Account",
+                        options = accounts,
+                        selectedOption = selectedAccount,
+                        optionLabel = { "${it.name} (${CurrencyUtils.formatInr(it.currentBalance, false)})" },
+                        onOptionSelected = { selectedAccount = it }
+                    )
+                }
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val amt = CurrencyUtils.parseAmount(amountText)
+                if (amt > BigDecimal.ZERO) {
+                    onConfirmPay(amt, selectedAccount?.id, notes)
+                }
+            }) {
+                Text("Pay Bill")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun CreditCardHistoryDialog(
+    card: CreditCardEntity,
+    viewModel: MoneyTrackViewModel,
+    onDismiss: () -> Unit
+) {
+    val payments by viewModel.observeCardPayments(card.id)
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${card.cardName} Payment History") },
+        text = {
+            if (payments.isEmpty()) {
+                Text("No bill payments recorded yet.")
+            } else {
+                LazyColumn(
+                    modifier = Modifier.height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(payments) { p ->
+                        Card(shape = RoundedCornerShape(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = CurrencyUtils.formatInr(p.amountPaid),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = IncomeGreenLight
+                                    )
+                                    if (p.notes.isNotBlank()) {
+                                        Text(p.notes, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Text(
+                                    text = DateUtils.formatDate(p.paidDateMillis),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+// EOF
