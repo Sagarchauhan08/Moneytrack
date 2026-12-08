@@ -152,7 +152,7 @@ fun SavingsAndInvestmentsScreen(
                         val pnlColor = if (totalPnL >= BigDecimal.ZERO) IncomeGreenLight else ExpenseRedLight
                         val pnlSign = if (totalPnL >= BigDecimal.ZERO) "+" else ""
                         Text(
-                            text = "Invested: ${CurrencyUtils.formatInr(totalInvested)} \u2022 P&L: $pnlSign${CurrencyUtils.formatInr(totalPnL)}",
+                            text = "Invested: ${CurrencyUtils.formatInr(totalInvested)} | P&L: $pnlSign${CurrencyUtils.formatInr(totalPnL)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = pnlColor
@@ -290,7 +290,7 @@ fun SavingsAndInvestmentsScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         val sipLabel = if (inv.sipAmount > BigDecimal.ZERO) {
-                                            " \u2022 SIP: ${CurrencyUtils.formatInr(inv.sipAmount, false)}/mo"
+                                            " | SIP: ${CurrencyUtils.formatInr(inv.sipAmount, false)}/mo"
                                         } else ""
                                         Text(
                                             text = "${inv.type.label}$sipLabel",
@@ -389,183 +389,238 @@ fun SavingsAndInvestmentsScreen(
                     sipDayOfMonth = sipDay,
                     units = units,
                     notes = notes
-                                  verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = goal.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        goal.targetDateMillis?.let { targetDate ->
-                                            Text(
-                                                text = "Target Date: ${DateUtils.formatDate(targetDate)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { viewModel.deleteSavingsGoal(goal) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete Goal", tint = ExpenseRedLight)
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { ratio },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${CurrencyUtils.formatInr(goal.savedAmount)} / ${CurrencyUtils.formatInr(goal.targetAmount)} ($pct%)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Button(onClick = { contributeGoal = goal }) {
-                                        Text("+ Add Money")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                if (investments.isEmpty()) {
-                    item {
-                        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                            Text(
-                                text = "No investments tracked yet. Tap + to add SIPs, Mutual Funds, Stocks, Gold, or FDs.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(investments, key = { it.id }) { inv ->
-                        val gain = inv.currentValue - inv.investedAmount
-                        val gainPct = if (inv.investedAmount > BigDecimal.ZERO) {
-                            (gain.divide(inv.investedAmount, 4, RoundingMode.HALF_UP) * BigDecimal("100"))
-                                .setScale(2, RoundingMode.HALF_UP)
-                        } else BigDecimal.ZERO
-                        val gainColor = if (gain >= BigDecimal.ZERO) IncomeGreenLight else ExpenseRedLight
-                        val sign = if (gain >= BigDecimal.ZERO) "+" else ""
-
-                        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = inv.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        val sipLabel = if (inv.sipAmount > BigDecimal.ZERO) {
-                                            " • SIP: ${CurrencyUtils.formatInr(inv.sipAmount, false)}/mo"
-                                        } else ""
-                                        Text(
-                                            text = "${inv.type.label}$sipLabel",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Row {
-                                        IconButton(onClick = {
-                                            editingInvestment = inv
-                                            showInvestmentDialog = true
-                                        }) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                        IconButton(onClick = { viewModel.deleteInvestment(inv) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ExpenseRedLight)
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column {
-                                        Text("Invested", style = MaterialTheme.typography.labelSmall)
-                                        Text(
-                                            text = CurrencyUtils.formatInr(inv.investedAmount),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Current Value", style = MaterialTheme.typography.labelSmall)
-                                        Text(
-                                            text = CurrencyUtils.formatInr(inv.currentValue),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("Profit / Loss", style = MaterialTheme.typography.labelSmall)
-                                        Text(
-                                            text = "$sign${CurrencyUtils.formatInr(gain)} ($sign$gainPct%)",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = gainColor
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                )
+                showInvestmentDialog = false
             }
+        )
+    }
+}
 
-            item { Spacer(modifier = Modifier.height(72.dp)) }
+@Composable
+private fun AddSavingsGoalDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, BigDecimal, BigDecimal, Long?, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var targetText by remember { mutableStateOf("") }
+    var initialText by remember { mutableStateOf("0") }
+    var targetDateMillis by remember { mutableStateOf(DateUtils.todayMillis() + 180L * 86_400_000L) }
+    var notes by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Savings Goal") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Goal Name (e.g., Emergency Fund)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("Target Amount in INR") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = initialText,
+                    onValueChange = { initialText = it },
+                    label = { Text("Already Saved in INR") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                DateSelectorField(
+                    label = "Target Date",
+                    selectedMillis = targetDateMillis,
+                    onDateSelected = { targetDateMillis = it }
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val target = CurrencyUtils.parseAmount(targetText)
+                val saved = CurrencyUtils.parseAmount(initialText)
+                if (name.isNotBlank() && target > BigDecimal.ZERO) {
+                    onSave(name, target, saved, targetDateMillis, notes)
+                }
+            }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-    }
+    )
+}
 
-    if (showAddGoalDialog) {
-        AddSavingsGoalDialog(
-            onDismiss = { showAddGoalDialog = false },
-            onSave = { name, target, initialSaved, targetDate, notes ->
-                viewModel.saveSavingsGoal(null, name, target, initialSaved, targetDate, notes)
-                showAddGoalDialog = false
+@Composable
+private fun ContributeGoalDialog(
+    goal: SavingsGoalEntity,
+    accounts: List<AccountEntity>,
+    onDismiss: () -> Unit,
+    onConfirm: (BigDecimal, Long?) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var selectedAccount by remember { mutableStateOf<AccountEntity?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Savings to ${goal.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Amount to Add in INR") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (accounts.isNotEmpty()) {
+                    SelectorDropdown(
+                        label = "Deduct From Account (Optional)",
+                        options = accounts,
+                        selectedOption = selectedAccount,
+                        optionLabel = { "${it.name} (${CurrencyUtils.formatInr(it.currentBalance, false)})" },
+                        onOptionSelected = { selectedAccount = it }
+                    )
+                }
             }
-        )
-    }
-
-    contributeGoal?.let { goal ->
-        ContributeGoalDialog(
-            goal = goal,
-            accounts = accounts,
-            onDismiss = { contributeGoal = null },
-            onConfirm = { amount, accId ->
-                viewModel.contributeToGoal(goal, amount, accId)
-                contributeGoal = null
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val amt = CurrencyUtils.parseAmount(amountText)
+                if (amt > BigDecimal.ZERO) {
+                    onConfirm(amt, selectedAccount?.id)
+                }
+            }) {
+                Text("Add")
             }
-        )
-    }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
 
-    if (showInvestmentDialog) {
-        InvestmentEditorDialog(
-            existing = editingInvestment,
-            onDismiss = { showInvestmentDialog = false },
-            onSave = { name, type, invested, current, sipAmt, sipDay, units, notes ->
-                viewModel.saveInvestment(
-                    existingId = editingInvestment?.id,
-                    name = name,
-                    type = type,
-                    investedAmount = invested,
-                    currentValue = current,
-                    sip
+@Composable
+private fun InvestmentEditorDialog(
+    existing: InvestmentEntity?,
+    onDismiss: () -> Unit,
+    onSave: (String, InvestmentType, BigDecimal, BigDecimal, BigDecimal, Int?, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var selectedType by remember { mutableStateOf(existing?.type ?: InvestmentType.SIP) }
+    var investedText by remember { mutableStateOf(existing?.investedAmount?.toPlainString() ?: "") }
+    var currentValText by remember { mutableStateOf(existing?.currentValue?.toPlainString() ?: "") }
+    var sipAmountText by remember { mutableStateOf(existing?.sipAmount?.toPlainString() ?: "0") }
+    var sipDayText by remember { mutableStateOf(existing?.sipDayOfMonth?.toString() ?: "") }
+    var units by remember { mutableStateOf(existing?.units ?: "") }
+    var notes by remember { mutableStateOf(existing?.notes ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Add Investment / SIP" else "Update Investment") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Fund / Stock / Asset Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SelectorDropdown(
+                    label = "Investment Type",
+                    options = InvestmentType.entries,
+                    selectedOption = selectedType,
+                    optionLabel = { it.label },
+                    onOptionSelected = { selectedType = it }
+                )
+                OutlinedTextField(
+                    value = investedText,
+                    onValueChange = { investedText = it },
+                    label = { Text("Total Invested in INR") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = currentValText,
+                    onValueChange = { currentValText = it },
+                    label = { Text("Current Value in INR") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = sipAmountText,
+                        onValueChange = { sipAmountText = it },
+                        label = { Text("Monthly SIP") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = sipDayText,
+                        onValueChange = { sipDayText = it },
+                        label = { Text("SIP Day (1-31)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = units,
+                    onValueChange = { units = it },
+                    label = { Text("Units / Qty (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val invested = CurrencyUtils.parseAmount(investedText)
+                val current = if (currentValText.isBlank()) invested else CurrencyUtils.parseAmount(currentValText)
+                val sip = CurrencyUtils.parseAmount(sipAmountText)
+                val sipDay = sipDayText.toIntOrNull()
+                if (name.isNotBlank() && invested >= BigDecimal.ZERO) {
+                    onSave(name, selectedType, invested, current, sip, sipDay, units, notes)
+                }
+            }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+// EOF
