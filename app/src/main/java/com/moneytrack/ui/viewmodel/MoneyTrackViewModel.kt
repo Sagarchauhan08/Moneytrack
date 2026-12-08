@@ -485,4 +485,114 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
         }
     }
 
-    fun payCreditCardBill(card: CreditCardEntity, amount: BigDecimal, fromAccountId: Long?, note
+    fun payCreditCardBill(card: CreditCardEntity, amount: BigDecimal, fromAccountId: Long?, notes: String) {
+        viewModelScope.launch {
+            repository.payCreditCardBill(card, amount, fromAccountId, notes)
+            _statusMessage.value = "Bill payment recorded for ${card.cardName}."
+        }
+    }
+
+    fun deleteCreditCard(card: CreditCardEntity) {
+        viewModelScope.launch {
+            repository.deleteCreditCard(card)
+            _statusMessage.value = "Credit card deleted."
+        }
+    }
+
+    fun saveBudget(category: String, limitAmount: BigDecimal, month: Int, year: Int, alertThresholdPercent: Int) {
+        viewModelScope.launch {
+            repository.saveBudget(category, limitAmount, month, year, alertThresholdPercent)
+            _statusMessage.value = "Budget saved."
+        }
+    }
+
+    fun deleteBudget(budget: BudgetEntity) {
+        viewModelScope.launch {
+            repository.deleteBudget(budget)
+            _statusMessage.value = "Budget removed."
+        }
+    }
+
+    fun saveSavingsGoal(
+        existingId: Long? = null,
+        name: String,
+        targetAmount: BigDecimal,
+        savedAmount: BigDecimal,
+        targetDateMillis: Long?,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            repository.saveSavingsGoal(existingId, name, targetAmount, savedAmount, targetDateMillis, notes)
+            _statusMessage.value = "Savings goal saved."
+        }
+    }
+
+    fun contributeToGoal(goal: SavingsGoalEntity, amount: BigDecimal, fromAccountId: Long?) {
+        viewModelScope.launch {
+            repository.contributeToSavingsGoal(goal, amount, fromAccountId)
+            _statusMessage.value = "Added savings to ${goal.name}."
+        }
+    }
+
+    fun deleteSavingsGoal(goal: SavingsGoalEntity) {
+        viewModelScope.launch {
+            repository.deleteSavingsGoal(goal)
+            _statusMessage.value = "Savings goal deleted."
+        }
+    }
+
+    fun saveInvestment(
+        existingId: Long? = null,
+        name: String,
+        type: InvestmentType,
+        investedAmount: BigDecimal,
+        currentValue: BigDecimal,
+        sipAmount: BigDecimal,
+        sipDayOfMonth: Int?,
+        units: String,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            repository.saveInvestment(
+                existingId, name, type, investedAmount, currentValue,
+                sipAmount, sipDayOfMonth, units, notes
+            )
+            _statusMessage.value = "Investment saved."
+        }
+    }
+
+    fun deleteInvestment(investment: InvestmentEntity) {
+        viewModelScope.launch {
+            repository.deleteInvestment(investment)
+            _statusMessage.value = "Investment removed."
+        }
+    }
+
+    suspend fun getCsvExportData(): String {
+        return repository.generateTransactionsCsv()
+    }
+
+    suspend fun getJsonBackupData(): String {
+        return repository.generateFullBackupJson()
+    }
+
+    fun restoreFromBackupJson(json: String) {
+        viewModelScope.launch {
+            val result = repository.restoreFullBackupJson(json)
+            _statusMessage.value = result.getOrElse { "Restore failed" }
+        }
+    }
+}
+
+class MoneyTrackViewModelFactory(
+    private val repository: MoneyTrackRepository
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(MoneyTrackViewModel::class.java)) {
+            return MoneyTrackViewModel(repository) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}
+// END OF FILE
