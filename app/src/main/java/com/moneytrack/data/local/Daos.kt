@@ -10,10 +10,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AccountDao {
-    @Query("SELECT * FROM accounts ORDER BY name ASC")
+    @Query("SELECT * FROM accounts ORDER BY id ASC")
     fun observeAllAccounts(): Flow<List<AccountEntity>>
 
-    @Query("SELECT * FROM accounts ORDER BY name ASC")
+    @Query("SELECT * FROM accounts ORDER BY id ASC")
     suspend fun getAllAccountsOnce(): List<AccountEntity>
 
     @Query("SELECT * FROM accounts WHERE id = :id")
@@ -28,20 +28,11 @@ interface AccountDao {
     @Delete
     suspend fun deleteAccount(account: AccountEntity)
 
-    @Query("DELETE FROM accounts")
-    suspend fun deleteAllAccounts()
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertBalanceHistory(history: AccountBalanceHistoryEntity)
-
     @Query("SELECT * FROM account_balance_history WHERE accountId = :accountId ORDER BY recordedAt DESC")
     fun observeAccountHistory(accountId: Long): Flow<List<AccountBalanceHistoryEntity>>
 
-    @Query("SELECT * FROM account_balance_history ORDER BY recordedAt DESC")
-    suspend fun getAllBalanceHistoryOnce(): List<AccountBalanceHistoryEntity>
-
-    @Query("DELETE FROM account_balance_history")
-    suspend fun deleteAllBalanceHistory()
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAccountHistory(history: AccountBalanceHistoryEntity): Long
 }
 
 @Dao
@@ -55,12 +46,6 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getTransactionById(id: Long): TransactionEntity?
 
-    @Query("SELECT * FROM transactions WHERE accountId = :accountId OR toAccountId = :accountId ORDER BY dateMillis DESC")
-    fun observeTransactionsByAccount(accountId: Long): Flow<List<TransactionEntity>>
-
-    @Query("SELECT * FROM transactions WHERE recurrence != 'NONE'")
-    suspend fun getRecurringTransactions(): List<TransactionEntity>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long
 
@@ -72,6 +57,21 @@ interface TransactionDao {
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAllTransactions()
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories ORDER BY isCustom ASC, name ASC")
+    fun observeAllCategories(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY isCustom ASC, name ASC")
+    suspend fun getAllCategoriesOnce(): List<CategoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategory(category: CategoryEntity): Long
+
+    @Delete
+    suspend fun deleteCategory(category: CategoryEntity)
 }
 
 @Dao
@@ -94,20 +94,11 @@ interface LoanDao {
     @Delete
     suspend fun deleteLoan(loan: LoanEntity)
 
-    @Query("DELETE FROM loans")
-    suspend fun deleteAllLoans()
-
     @Query("SELECT * FROM loan_payments WHERE loanId = :loanId ORDER BY installmentNumber DESC")
-    fun observePaymentsForLoan(loanId: Long): Flow<List<LoanPaymentEntity>>
-
-    @Query("SELECT * FROM loan_payments ORDER BY paidDateMillis DESC")
-    suspend fun getAllLoanPaymentsOnce(): List<LoanPaymentEntity>
+    fun observeLoanPayments(loanId: Long): Flow<List<LoanPaymentEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLoanPayment(payment: LoanPaymentEntity): Long
-
-    @Query("DELETE FROM loan_payments")
-    suspend fun deleteAllLoanPayments()
 }
 
 @Dao
@@ -130,11 +121,60 @@ interface CreditCardDao {
     @Delete
     suspend fun deleteCreditCard(card: CreditCardEntity)
 
-    @Query("DELETE FROM credit_cards")
-    suspend fun deleteAllCreditCards()
-
     @Query("SELECT * FROM credit_card_payments WHERE creditCardId = :cardId ORDER BY paidDateMillis DESC")
-    fun observePaymentsForCard(cardId: Long): Flow<List<CreditCardPaymentEntity>>
+    fun observeCardPayments(cardId: Long): Flow<List<CreditCardPaymentEntity>>
 
-    @Query("SELECT *
-           
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCardPayment(payment: CreditCardPaymentEntity): Long
+}
+
+@Dao
+interface BudgetDao {
+    @Query("SELECT * FROM budgets WHERE month = :month AND year = :year ORDER BY category ASC")
+    fun observeBudgetsForMonth(month: Int, year: Int): Flow<List<BudgetEntity>>
+
+    @Query("SELECT * FROM budgets ORDER BY year DESC, month DESC")
+    suspend fun getAllBudgetsOnce(): List<BudgetEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBudget(budget: BudgetEntity): Long
+
+    @Update
+    suspend fun updateBudget(budget: BudgetEntity)
+
+    @Delete
+    suspend fun deleteBudget(budget: BudgetEntity)
+}
+
+@Dao
+interface SavingsAndInvestmentDao {
+    @Query("SELECT * FROM savings_goals ORDER BY id DESC")
+    fun observeAllSavingsGoals(): Flow<List<SavingsGoalEntity>>
+
+    @Query("SELECT * FROM savings_goals ORDER BY id ASC")
+    suspend fun getAllSavingsGoalsOnce(): List<SavingsGoalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavingsGoal(goal: SavingsGoalEntity): Long
+
+    @Update
+    suspend fun updateSavingsGoal(goal: SavingsGoalEntity)
+
+    @Delete
+    suspend fun deleteSavingsGoal(goal: SavingsGoalEntity)
+
+    @Query("SELECT * FROM investments ORDER BY id DESC")
+    fun observeAllInvestments(): Flow<List<InvestmentEntity>>
+
+    @Query("SELECT * FROM investments ORDER BY id ASC")
+    suspend fun getAllInvestmentsOnce(): List<InvestmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvestment(investment: InvestmentEntity): Long
+
+    @Update
+    suspend fun updateInvestment(investment: InvestmentEntity)
+
+    @Delete
+    suspend fun deleteInvestment(investment: InvestmentEntity)
+}
