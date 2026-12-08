@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -75,7 +74,7 @@ fun SavingsAndInvestmentsScreen(
     val investments by viewModel.investments.collectAsStateWithLifecycle()
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Goals, 1 = Investments
+    var selectedTab by remember { mutableIntStateOf(0) }
     var showAddGoalDialog by remember { mutableStateOf(false) }
     var contributeGoal by remember { mutableStateOf<SavingsGoalEntity?>(null) }
     var editingInvestment by remember { mutableStateOf<InvestmentEntity?>(null) }
@@ -119,7 +118,6 @@ fun SavingsAndInvestmentsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Portfolio Summary Banner
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -154,7 +152,7 @@ fun SavingsAndInvestmentsScreen(
                         val pnlColor = if (totalPnL >= BigDecimal.ZERO) IncomeGreenLight else ExpenseRedLight
                         val pnlSign = if (totalPnL >= BigDecimal.ZERO) "+" else ""
                         Text(
-                            text = "Invested: ${CurrencyUtils.formatInr(totalInvested)} • P&L: $pnlSign${CurrencyUtils.formatInr(totalPnL)}",
+                            text = "Invested: ${CurrencyUtils.formatInr(totalInvested)} \u2022 P&L: $pnlSign${CurrencyUtils.formatInr(totalPnL)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = pnlColor
@@ -163,7 +161,6 @@ fun SavingsAndInvestmentsScreen(
                 }
             }
 
-            // Tab Switcher
             item {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
@@ -210,6 +207,189 @@ fun SavingsAndInvestmentsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = goal.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        goal.targetDateMillis?.let { targetDate ->
+                                            Text(
+                                                text = "Target Date: ${DateUtils.formatDate(targetDate)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { viewModel.deleteSavingsGoal(goal) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Goal", tint = ExpenseRedLight)
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { ratio },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${CurrencyUtils.formatInr(goal.savedAmount)} / ${CurrencyUtils.formatInr(goal.targetAmount)} ($pct%)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Button(onClick = { contributeGoal = goal }) {
+                                        Text("+ Add Money")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (investments.isEmpty()) {
+                    item {
+                        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                            Text(
+                                text = "No investments tracked yet. Tap + to add SIPs, Mutual Funds, Stocks, Gold, or FDs.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(investments, key = { it.id }) { inv ->
+                        val gain = inv.currentValue - inv.investedAmount
+                        val gainPct = if (inv.investedAmount > BigDecimal.ZERO) {
+                            (gain.divide(inv.investedAmount, 4, RoundingMode.HALF_UP) * BigDecimal("100"))
+                                .setScale(2, RoundingMode.HALF_UP)
+                        } else BigDecimal.ZERO
+                        val gainColor = if (gain >= BigDecimal.ZERO) IncomeGreenLight else ExpenseRedLight
+                        val sign = if (gain >= BigDecimal.ZERO) "+" else ""
+
+                        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = inv.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        val sipLabel = if (inv.sipAmount > BigDecimal.ZERO) {
+                                            " \u2022 SIP: ${CurrencyUtils.formatInr(inv.sipAmount, false)}/mo"
+                                        } else ""
+                                        Text(
+                                            text = "${inv.type.label}$sipLabel",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row {
+                                        IconButton(onClick = {
+                                            editingInvestment = inv
+                                            showInvestmentDialog = true
+                                        }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                        IconButton(onClick = { viewModel.deleteInvestment(inv) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = ExpenseRedLight)
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text("Invested", style = MaterialTheme.typography.labelSmall)
+                                        Text(
+                                            text = CurrencyUtils.formatInr(inv.investedAmount),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("Current Value", style = MaterialTheme.typography.labelSmall)
+                                        Text(
+                                            text = CurrencyUtils.formatInr(inv.currentValue),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Profit / Loss", style = MaterialTheme.typography.labelSmall)
+                                        Text(
+                                            text = "$sign${CurrencyUtils.formatInr(gain)} ($sign$gainPct%)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = gainColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(72.dp)) }
+        }
+    }
+
+    if (showAddGoalDialog) {
+        AddSavingsGoalDialog(
+            onDismiss = { showAddGoalDialog = false },
+            onSave = { name, target, initialSaved, targetDate, notes ->
+                viewModel.saveSavingsGoal(null, name, target, initialSaved, targetDate, notes)
+                showAddGoalDialog = false
+            }
+        )
+    }
+
+    contributeGoal?.let { goal ->
+        ContributeGoalDialog(
+            goal = goal,
+            accounts = accounts,
+            onDismiss = { contributeGoal = null },
+            onConfirm = { amount, accId ->
+                viewModel.contributeToGoal(goal, amount, accId)
+                contributeGoal = null
+            }
+        )
+    }
+
+    if (showInvestmentDialog) {
+        InvestmentEditorDialog(
+            existing = editingInvestment,
+            onDismiss = { showInvestmentDialog = false },
+            onSave = { name, type, invested, current, sipAmt, sipDay, units, notes ->
+                viewModel.saveInvestment(
+                    existingId = editingInvestment?.id,
+                    name = name,
+                    type = type,
+                    investedAmount = invested,
+                    currentValue = current,
+                    sipAmount = sipAmt,
+                    sipDayOfMonth = sipDay,
+                    units = units,
+                    notes = notes
+                                  verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
