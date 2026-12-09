@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -56,8 +58,6 @@ import com.moneytrack.data.local.AccountEntity
 import com.moneytrack.data.local.LoanEntity
 import com.moneytrack.ui.components.DateSelectorField
 import com.moneytrack.ui.components.SelectorDropdown
-import com.moneytrack.ui.theme.ExpenseRedLight
-import com.moneytrack.ui.theme.IncomeGreenLight
 import com.moneytrack.ui.viewmodel.MoneyTrackViewModel
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -77,15 +77,14 @@ fun LoansScreen(
     var payEmiLoan by remember { mutableStateOf<LoanEntity?>(null) }
     var scheduleLoan by remember { mutableStateOf<LoanEntity?>(null) }
 
-    val totalRemaining = loans.filter { !it.isClosed }
-        .fold(BigDecimal.ZERO) { acc, l -> acc + l.remainingPrincipal }
-    val totalMonthlyEmi = loans.filter { !it.isClosed }
-        .fold(BigDecimal.ZERO) { acc, l -> acc + l.emiAmount }
+    val totalRemaining = loans.filter { !it.isClosed }.fold(BigDecimal.ZERO) { acc, l -> acc + l.remainingPrincipal }
+    val totalMonthlyEmi = loans.filter { !it.isClosed }.fold(BigDecimal.ZERO) { acc, l -> acc + l.emiAmount }
 
     Scaffold(
+        modifier = Modifier.statusBarsPadding(),
         topBar = {
             TopAppBar(
-                title = { Text("Loans & EMIs", fontWeight = FontWeight.Bold) },
+                title = { Text("Loans & EMIs", fontWeight = FontWeight.ExtraBold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -94,7 +93,10 @@ fun LoansScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddLoanDialog = true }) {
+            FloatingActionButton(
+                onClick = { showAddLoanDialog = true },
+                shape = RoundedCornerShape(18.dp)
+            ) {
                 Icon(Icons.Default.Add, contentDescription = "Add Loan")
             }
         }
@@ -109,27 +111,23 @@ fun LoansScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    )
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
-                        Text(
-                            text = "Total Remaining Loan Principal",
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Text("Total Remaining Loan Principal", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = CurrencyUtils.formatInr(totalRemaining),
                             style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = ExpenseRedLight
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFDC2626)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Active Monthly EMI Commitment: ${CurrencyUtils.formatInr(totalMonthlyEmi)} / mo",
-                            style = MaterialTheme.typography.bodySmall
+                            text = "Monthly EMI Commitment: ${CurrencyUtils.formatInr(totalMonthlyEmi)} / mo",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -137,12 +135,9 @@ fun LoansScreen(
 
             if (loans.isEmpty()) {
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
+                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                         Text(
-                            text = "No active loans recorded. Tap + to add a home, car, personal, or education loan.",
+                            text = "No loans added yet. Tap + to add a loan (including loans where you have already paid past EMIs).",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -159,7 +154,6 @@ fun LoansScreen(
                     )
                 }
             }
-
             item { Spacer(modifier = Modifier.height(72.dp)) }
         }
     }
@@ -168,8 +162,8 @@ fun LoansScreen(
         AddLoanDialog(
             accounts = accounts,
             onDismiss = { showAddLoanDialog = false },
-            onSave = { name, lender, principal, rate, tenure, startMillis, accountId ->
-                viewModel.addLoan(name, lender, principal, rate, tenure, startMillis, accountId)
+            onSave = { name, lender, principal, rate, tenure, alreadyPaid, startMillis, accountId ->
+                viewModel.addLoan(name, lender, principal, rate, tenure, startMillis, accountId, alreadyPaid)
                 showAddLoanDialog = false
             }
         )
@@ -208,15 +202,9 @@ private fun LoanCard(
         paidPrincipal.divide(loan.principalAmount, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
     } else 0f
 
-    val daysUntilNextEmi = ChronoUnit.DAYS.between(
-        LocalDate.now(),
-        DateUtils.toLocalDate(loan.nextEmiDateMillis)
-    )
+    val daysUntilNextEmi = ChronoUnit.DAYS.between(LocalDate.now(), DateUtils.toLocalDate(loan.nextEmiDateMillis))
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp)
-    ) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -224,42 +212,30 @@ private fun LoanCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text(loan.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        text = loan.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${loan.lenderName} | ${loan.annualInterestRate}% p.a. | ${loan.tenureMonths} mos",
+                        text = "${loan.lenderName} | ${loan.annualInterestRate}\% p.a. \vert{}${loan.tenureMonths} mos",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(onClick = onDeleteClick) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete Loan", tint = ExpenseRedLight)
+                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFDC2626))
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-            )
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp))
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text("Remaining Principal", style = MaterialTheme.typography.labelSmall)
                     Text(
                         text = CurrencyUtils.formatInr(loan.remainingPrincipal),
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ExpenseRedLight
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFDC2626)
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -267,16 +243,13 @@ private fun LoanCard(
                     Text(
                         text = CurrencyUtils.formatInr(loan.emiAmount),
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     text = "Interest Paid: ${CurrencyUtils.formatInr(loan.totalInterestPaid)}",
                     style = MaterialTheme.typography.labelSmall,
@@ -285,18 +258,14 @@ private fun LoanCard(
                 Text(
                     text = "EMIs Paid: ${loan.emisPaidCount}/${loan.tenureMonths}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
             if (loan.isClosed) {
-                Text(
-                    text = "Loan Closed",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = IncomeGreenLight
-                )
+                Text("Loan Closed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color(0xFF059669))
             } else {
                 val reminderLabel = when {
                     daysUntilNextEmi < 0 -> "Overdue by ${-daysUntilNextEmi} days (${DateUtils.formatDate(loan.nextEmiDateMillis)})"
@@ -306,29 +275,19 @@ private fun LoanCard(
                 Text(
                     text = reminderLabel,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (daysUntilNextEmi <= 5) ExpenseRedLight else MaterialTheme.colorScheme.primary
+                    color = if (daysUntilNextEmi <= 5) Color(0xFFDC2626) else MaterialTheme.colorScheme.primary
                 )
-
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = onPayEmiClick,
-                        modifier = Modifier.weight(1f)
-                    ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onPayEmiClick, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Default.Payments, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pay EMI")
+                        Text("Pay EMI", fontWeight = FontWeight.Bold)
                     }
-                    OutlinedButton(
-                        onClick = onViewScheduleClick,
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    OutlinedButton(onClick = onViewScheduleClick, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Default.EventRepeat, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Schedule")
+                        Text("Schedule", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -340,13 +299,14 @@ private fun LoanCard(
 private fun AddLoanDialog(
     accounts: List<AccountEntity>,
     onDismiss: () -> Unit,
-    onSave: (String, String, BigDecimal, BigDecimal, Int, Long, Long?) -> Unit
+    onSave: (String, String, BigDecimal, BigDecimal, Int, Int, Long, Long?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var lender by remember { mutableStateOf("") }
     var principalText by remember { mutableStateOf("") }
     var rateText by remember { mutableStateOf("9.5") }
     var tenureText by remember { mutableStateOf("12") }
+    var alreadyPaidText by remember { mutableStateOf("0") }
     var startDateMillis by remember { mutableLongStateOf(DateUtils.todayMillis()) }
     var selectedAccount by remember { mutableStateOf(accounts.firstOrNull()) }
 
@@ -359,7 +319,7 @@ private fun AddLoanDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Loan") },
+        title = { Text("Add Loan", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier
@@ -371,6 +331,7 @@ private fun AddLoanDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Loan Name (e.g., Car Loan)") },
+                    shape = RoundedCornerShape(14.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -378,14 +339,16 @@ private fun AddLoanDialog(
                     value = lender,
                     onValueChange = { lender = it },
                     label = { Text("Bank / Lender Name") },
+                    shape = RoundedCornerShape(14.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = principalText,
                     onValueChange = { principalText = it },
-                    label = { Text("Principal Amount in INR") },
+                    label = { Text("Total Loan Principal (\u20B9)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -393,31 +356,43 @@ private fun AddLoanDialog(
                     OutlinedTextField(
                         value = rateText,
                         onValueChange = { rateText = it },
-                        label = { Text("Interest % p.a.") },
+                        label = { Text("Interest %") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(14.dp),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = tenureText,
                         onValueChange = { tenureText = it },
-                        label = { Text("Tenure (Months)") },
+                        label = { Text("Total Months") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(14.dp),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
+                // Already Paid EMIs Field
+                OutlinedTextField(
+                    value = alreadyPaidText,
+                    onValueChange = { alreadyPaidText = it },
+                    label = { Text("Already Paid EMIs (Months)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(14.dp),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Calculated Monthly EMI: ${CurrencyUtils.formatInr(previewEmi)}",
+                        text = "Monthly EMI: ${CurrencyUtils.formatInr(previewEmi)}",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(12.dp)
                     )
                 }
@@ -444,6 +419,7 @@ private fun AddLoanDialog(
                 val p = CurrencyUtils.parseAmount(principalText)
                 val r = rateText.toBigDecimalOrNull() ?: BigDecimal.ZERO
                 val t = tenureText.toIntOrNull() ?: 0
+                val alreadyPaid = alreadyPaidText.toIntOrNull() ?: 0
                 if (name.isNotBlank() && p > BigDecimal.ZERO && t > 0) {
                     onSave(
                         name,
@@ -451,12 +427,13 @@ private fun AddLoanDialog(
                         p,
                         r,
                         t,
+                        alreadyPaid.coerceIn(0, t),
                         startDateMillis,
                         selectedAccount?.id
                     )
                 }
             }) {
-                Text("Save Loan")
+                Text("Save Loan", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -480,18 +457,16 @@ private fun PayEmiDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record EMI #${loan.emisPaidCount + 1}") },
+        title = { Text("Record EMI #${loan.emisPaidCount + 1}", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Remaining Principal: ${CurrencyUtils.formatInr(loan.remainingPrincipal)}",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text("Remaining Principal: ${CurrencyUtils.formatInr(loan.remainingPrincipal)}", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("EMI / Prepayment in INR") },
+                    label = { Text("EMI / Prepayment (\u20B9)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -508,6 +483,7 @@ private fun PayEmiDialog(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("Notes (Optional)") },
+                    shape = RoundedCornerShape(14.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -516,11 +492,9 @@ private fun PayEmiDialog(
         confirmButton = {
             TextButton(onClick = {
                 val parsed = CurrencyUtils.parseAmount(amountText)
-                if (parsed > BigDecimal.ZERO) {
-                    onConfirmPay(parsed, selectedAccount?.id, notes)
-                }
+                if (parsed > BigDecimal.ZERO) onConfirmPay(parsed, selectedAccount?.id, notes)
             }) {
-                Text("Confirm Payment")
+                Text("Confirm", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -535,8 +509,7 @@ private fun LoanScheduleAndHistoryDialog(
     viewModel: MoneyTrackViewModel,
     onDismiss: () -> Unit
 ) {
-    val payments by viewModel.observeLoanPayments(loan.id)
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val payments by viewModel.observeLoanPayments(loan.id).collectAsStateWithLifecycle(initialValue = emptyList())
 
     val upcomingSchedule = remember(loan) {
         val list = mutableListOf<Triple<Int, BigDecimal, BigDecimal>>()
@@ -557,64 +530,35 @@ private fun LoanScheduleAndHistoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${loan.name} Schedule & History") },
+        title = { Text("${loan.name} Schedule", fontWeight = FontWeight.Bold) },
         text = {
-            LazyColumn(
-                modifier = Modifier.height(360.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            LazyColumn(modifier = Modifier.height(350.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (payments.isNotEmpty()) {
                     item {
-                        Text(
-                            text = "Paid Installments (${payments.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = IncomeGreenLight
-                        )
+                        Text("Recorded Past Payments", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color(0xFF059669))
                     }
                     items(payments) { p ->
-                        Card(shape = RoundedCornerShape(10.dp)) {
+                        Card(shape = RoundedCornerShape(12.dp)) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = "EMI #${p.installmentNumber} | ${CurrencyUtils.formatInr(p.emiPaid)} (${DateUtils.formatDate(p.paidDateMillis)})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Principal: ${CurrencyUtils.formatInr(p.principalComponent)} | Interest: ${CurrencyUtils.formatInr(p.interestComponent)}",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
+                                Text("Up to EMI #${p.installmentNumber} \vert{}${CurrencyUtils.formatInr(p.emiPaid)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                Text("Principal: ${CurrencyUtils.formatInr(p.principalComponent)} \vert{} Interest:${CurrencyUtils.formatInr(p.interestComponent)}", style = MaterialTheme.typography.labelSmall)
+                                if (p.notes.isNotBlank()) Text(p.notes, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
                 }
-
-                item {
-                    Text(
-                        text = "Upcoming Amortization Schedule",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                item { Text("Upcoming Schedule", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
                 items(upcomingSchedule.take(24)) { (num, prin, intr) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("EMI #$num", style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            text = "P: ${CurrencyUtils.formatInr(prin, false)} | I: ${CurrencyUtils.formatInr(intr, false)}",
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        Text("P: ${CurrencyUtils.formatInr(prin, false)} \vert{} I:${CurrencyUtils.formatInr(intr, false)}", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
+            TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
 }
-// EOF
+// END
