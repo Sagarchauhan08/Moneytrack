@@ -57,9 +57,21 @@ interface TransactionDao {
 
     @Delete
     suspend fun deleteTransaction(transaction: TransactionEntity)
+}
 
-    @Query("DELETE FROM transactions")
-    suspend fun deleteAllTransactions()
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    fun observeAllCategories(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    suspend fun getAllCategoriesOnce(): List<CategoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategory(category: CategoryEntity): Long
+
+    @Delete
+    suspend fun deleteCategory(category: CategoryEntity)
 }
 
 @Dao
@@ -132,38 +144,5 @@ interface BudgetDao {
 
     @Delete
     suspend fun deleteBudget(budget: BudgetEntity)
-}
-
-@Dao
-interface SavingsAndInvestmentDao {
-    @Query("SELECT * FROM savings_goals ORDER BY id DESC")
-    fun observeAllSavingsGoals(): Flow<List<SavingsGoalEntity>>
-
-    @Query("SELECT * FROM savings_goals ORDER BY id ASC")
-    suspend fun getAllSavingsGoalsOnce(): List<SavingsGoalEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSavingsGoal(goal: SavingsGoalEntity): Long
-
-    @Update
-    suspend fun updateSavingsGoal(goal: SavingsGoalEntity)
-
-    @Delete
-    suspend fun deleteSavingsGoal(goal: SavingsGoalEntity)
-
-    @Query("SELECT * FROM investments ORDER BY id DESC")
-    fun observeAllInvestments(): Flow<List<InvestmentEntity>>
-
-    @Query("SELECT * FROM investments ORDER BY id ASC")
-    suspend fun getAllInvestmentsOnce(): List<InvestmentEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertInvestment(investment: InvestmentEntity): Long
-
-    @Update
-    suspend fun updateInvestment(investment: InvestmentEntity)
-
-    @Delete
-    suspend fun deleteInvestment(investment: InvestmentEntity)
 }
 // END
