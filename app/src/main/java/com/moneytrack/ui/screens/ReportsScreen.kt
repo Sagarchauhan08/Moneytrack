@@ -1,6 +1,9 @@
 package com.moneytrack.ui.screens
 
+import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,35 +12,45 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moneytrack.core.util.CurrencyUtils
-import com.moneytrack.ui.components.CategoryDonutChart
-import com.moneytrack.ui.components.MetricCard
-import com.moneytrack.ui.components.MonthlyTrendBarChart
-import com.moneytrack.ui.theme.ExpenseRedLight
-import com.moneytrack.ui.theme.IncomeGreenLight
 import com.moneytrack.ui.viewmodel.MoneyTrackViewModel
 import com.moneytrack.ui.viewmodel.ReportPeriod
+import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -45,12 +58,45 @@ import java.math.RoundingMode
 @Composable
 fun ReportsScreen(viewModel: MoneyTrackViewModel) {
     val analytics by viewModel.analyticsSummary.collectAsStateWithLifecycle()
-    val selectedPeriod by viewModel.selectedReportPeriod.collectAsStateWithLifecycle()
+    val period by viewModel.selectedReportPeriod.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    fun showAmt(v: BigDecimal): String = if (settings.isPrivacyMasked) "****" else CurrencyUtils.formatInr(v)
 
     Scaffold(
+        modifier = Modifier.statusBarsPadding(),
         topBar = {
             TopAppBar(
-                title = { Text("Reports & Analytics", fontWeight = FontWeight.Bold) }
+                title = { Text("Financial Analytics", fontWeight = FontWeight.ExtraBold) },
+                actions = {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val pdfFile = viewModel.generatePdfStatement()
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    pdfFile
+                                )
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "MoneyTrack Financial Statement")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share PDF Statement"))
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.padding(end = 12.dp)
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("PDF", fontWeight = FontWeight.Bold)
+                    }
+                }
             )
         }
     ) { innerPadding ->
@@ -61,217 +107,158 @@ fun ReportsScreen(viewModel: MoneyTrackViewModel) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Daily / Weekly / Monthly Period Switcher
             item {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ReportPeriod.entries.forEachIndexed { index, period ->
+                    ReportPeriod.entries.forEachIndexed { index, item ->
                         SegmentedButton(
-                            selected = selectedPeriod == period,
-                            onClick = { viewModel.setReportPeriod(period) },
+                            selected = period == item,
+                            onClick = { viewModel.setReportPeriod(item) },
                             shape = SegmentedButtonDefaults.itemShape(index, ReportPeriod.entries.size)
                         ) {
-                            Text(period.label)
+                            Text(item.label, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
                         }
                     }
                 }
             }
 
-            // Income vs Expense Cards
+            // Premium Gradient KPI Overview
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    MetricCard(
-                        title = "${selectedPeriod.label} Income",
-                        amount = analytics.periodIncome,
-                        accentColor = IncomeGreenLight,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MetricCard(
-                        title = "${selectedPeriod.label} Expense",
-                        amount = analytics.periodExpense,
-                        accentColor = ExpenseRedLight,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Savings Rate & Net Surplus Card
-            item {
-                val netSurplus = analytics.periodIncome - analytics.periodExpense
-                val rateColor = when {
-                    analytics.savingsRatePercent >= BigDecimal("20") -> IncomeGreenLight
-                    analytics.savingsRatePercent >= BigDecimal.ZERO -> MaterialTheme.colorScheme.primary
-                    else -> ExpenseRedLight
-                }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    )
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                                    )
+                                )
+                            )
+                            .padding(18.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "Savings Rate (${selectedPeriod.label})",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${analytics.savingsRatePercent}%",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = rateColor
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "Net Surplus / Deficit",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = CurrencyUtils.formatInr(netSurplus),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (netSurplus >= BigDecimal.ZERO) IncomeGreenLight else ExpenseRedLight
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 6-Month Financial Trends Bar Chart
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "6-Month Income vs. Expense Trend",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        MonthlyTrendBarChart(trends = analytics.monthlyTrends)
-                    }
-                }
-            }
-
-            // Category-Wise Spending Donut Chart
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Category-Wise Spending (${selectedPeriod.label})",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        CategoryDonutChart(items = analytics.categorySpending)
-                    }
-                }
-            }
-
-            // Detailed Category Breakdown List
-            if (analytics.categorySpending.isNotEmpty()) {
-                val totalSpent = analytics.periodExpense.max(BigDecimal.ONE)
-                items(analytics.categorySpending) { (category, amount) ->
-                    val share = amount.divide(totalSpent, 4, RoundingMode.HALF_UP)
-                        .toFloat()
-                        .coerceIn(0f, 1f)
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = category,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                Column {
+                                    Text("${period.label} Income", fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f))
+                                    Text(showAmt(analytics.periodIncome), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("${period.label} Expense", fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f))
+                                    Text(showAmt(analytics.periodExpense), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFEE2E2))
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.18f)) {
+                                    Text(
+                                        text = "Savings Rate: ${analytics.savingsRatePercent}%",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                                Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.18f)) {
+                                    Text(
+                                        text = "Card Spend: ${showAmt(analytics.periodCreditCardSpend)}",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6-Month Cashflow Bars
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("6-Month Cashflow Trend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        val maxVal = analytics.monthlyTrends.maxOfOrNull { maxOf(it.income, it.expense) }
+                            ?.takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
+
+                        analytics.monthlyTrends.forEach { pt ->
+                            val incRatio = pt.income.divide(maxVal, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
+                            val expRatio = pt.expense.divide(maxVal, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(pt.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        text = "In ${showAmt(pt.income)} | Out ${showAmt(pt.expense)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { incRatio },
+                                    color = Color(0xFF059669),
+                                    trackColor = Color(0xFF059669).copy(alpha = 0.15f),
+                                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50))
                                 )
-                                Text(
-                                    text = "${CurrencyUtils.formatInr(amount)} (${(share * 100).toInt()}%)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
+                                LinearProgressIndicator(
+                                    progress = { expRatio },
+                                    color = Color(0xFFDC2626),
+                                    trackColor = Color(0xFFDC2626).copy(alpha = 0.15f),
+                                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50))
                                 )
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+                }
+            }
+
+            // Category Breakdown
+            item {
+                Text("Category Spending Breakdown", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            }
+
+            if (analytics.categorySpending.isEmpty()) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                        Text(
+                            text = "No expenses recorded in this period.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                val totalExp = analytics.periodExpense.takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
+                items(analytics.categorySpending) { (cat, amt) ->
+                    val share = amt.divide(totalExp, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
+                    val pct = (share * 100).toInt()
+                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(cat, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                Text("${showAmt(amt)} ($pct%)", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                            }
                             LinearProgressIndicator(
                                 progress = { share },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50))
                             )
                         }
                     }
                 }
             }
 
-            // Loan Interest Analysis Card
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Loan & Interest Analysis",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Remaining Principal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = CurrencyUtils.formatInr(analytics.totalLoanPrincipalRemaining),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "Cumulative Interest Paid",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = CurrencyUtils.formatInr(analytics.totalLoanInterestPaid),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ExpenseRedLight
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(72.dp)) }
+            item { Spacer(modifier = Modifier.height(78.dp)) }
         }
     }
 }
+// END
