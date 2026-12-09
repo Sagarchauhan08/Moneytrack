@@ -1,34 +1,49 @@
 package com.moneytrack.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Brightness6
-import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -37,102 +52,65 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.moneytrack.data.preferences.AppAccentColor
+import com.moneytrack.data.preferences.AppThemeMode
 import com.moneytrack.ui.viewmodel.MoneyTrackViewModel
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackupAndSettingsScreen(
-    viewModel: MoneyTrackViewModel,
-    onNavigateBack: () -> Unit
-) {
+fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val darkOverride by viewModel.darkThemeOverride.collectAsStateWithLifecycle()
 
-    var localFeedback by remember { mutableStateOf<String?>(null) }
+    var pinInput by remember(settings.pinCode) { mutableStateOf(settings.pinCode) }
+    var emailInput by remember(settings.backupEmail) { mutableStateOf(settings.backupEmail) }
+    var newCatName by remember { mutableStateOf("") }
+    var newCatSub by remember { mutableStateOf("") }
+    var newCatIsIncome by remember { mutableStateOf(false) }
 
-    val dateTag = remember {
-        LocalDate.now().format(DateTimeFormatter.ofPattern("dd_MM_yyyy"))
-    }
-
-    // Export CSV Launcher
-    val exportCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                runCatching {
-                    val csv = viewModel.getCsvExportData()
-                    context.contentResolver.openOutputStream(uri)?.use { stream ->
-                        stream.write(csv.toByteArray(Charsets.UTF_8))
-                    }
-                }.onSuccess {
-                    localFeedback = "Transactions exported to CSV successfully."
-                }.onFailure {
-                    localFeedback = "CSV export failed: ${it.message}"
-                }
-            }
-        }
-    }
-
-    // Export Full JSON Backup Launcher
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                runCatching {
-                    val json = viewModel.getJsonBackupData()
-                    context.contentResolver.openOutputStream(uri)?.use { stream ->
-                        stream.write(json.toByteArray(Charsets.UTF_8))
-                    }
-                }.onSuccess {
-                    localFeedback = "Full offline backup saved successfully."
-                }.onFailure {
-                    localFeedback = "Backup export failed: ${it.message}"
-                }
-            }
-        }
-    }
-
-    // Import Full JSON Backup Launcher
-    val importBackupLauncher = rememberLauncherForActivityResult(
+    val restoreLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                runCatching {
-                    val jsonContent = context.contentResolver.openInputStream(uri)?.use { stream ->
-                        stream.bufferedReader(Charsets.UTF_8).readText()
-                    } ?: error("Unable to read selected file.")
-                    viewModel.restoreFromBackupJson(jsonContent)
-                }.onSuccess {
-                    localFeedback = "Backup file processed. Check your updated balances."
-                }.onFailure {
-                    localFeedback = "Restore failed: ${it.message}"
-                }
+                val jsonText = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (!jsonText.isNullOrBlank()) viewModel.restoreFromBackupJson(jsonText)
+            }
+        }
+    }
+
+    val saveBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val jsonText = viewModel.getJsonBackupData()
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(jsonText) }
             }
         }
     }
 
     Scaffold(
+        modifier = Modifier.statusBarsPadding(),
         topBar = {
-            TopAppBar(
-                title = { Text("Backup, Export & Settings", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
+            TopAppBar(title = { Text("Customize & Backup", fontWeight = FontWeight.ExtraBold) })
         }
     ) { innerPadding ->
         LazyColumn(
@@ -142,159 +120,262 @@ fun BackupAndSettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (localFeedback != null) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        )
-                    ) {
-                        Text(
-                            text = localFeedback!!,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                }
-            }
-
-            // Appearance / Theme Card
+            // 1. Theme & Icon Accent Colors
             item {
-                val themeLabel = when (darkOverride) {
-                    null -> "System Default"
-                    true -> "Dark Mode"
-                    false -> "Light Mode"
-                }
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Appearance",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Current Theme: $themeLabel",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = { viewModel.toggleTheme() },
-                            modifier = Modifier.fillMaxWidth()
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Theme & Icon Accent Colors", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            AppThemeMode.entries.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = settings.themeMode == mode,
+                                    onClick = { viewModel.setThemeMode(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, AppThemeMode.entries.size)
+                                ) {
+                                    Text(mode.label, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.Brightness6, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Switch Theme (System / Dark / Light)")
+                            AppAccentColor.entries.forEach { accent ->
+                                val selected = settings.accentColor == accent
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.clickable { viewModel.setAccentColor(accent) }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(accent.primaryHex))
+                                            .then(
+                                                if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                                else Modifier
+                                            )
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(accent.label, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // CSV Export Card
+            // 2. Adjustable App Privacy Blur & Amount Masking
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Privacy Blur & Screen Shield", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Mask All Amounts (****)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Switch(checked = settings.isPrivacyMasked, onCheckedChange = { viewModel.togglePrivacyMask() })
+                        }
                         Text(
-                            text = "Spreadsheet Export (CSV)",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "Adjustable Screen Blur: ${(settings.blurIntensity * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Export all income, expenses, and transfers in DD/MM/YYYY format for Excel or Google Sheets.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Slider(
+                            value = settings.blurIntensity,
+                            onValueChange = { viewModel.setBlurIntensity(it) }
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+            }
+
+            // 3. App Security: PIN & Biometric Lock
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("App Lock (PIN & Biometric)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        }
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { if (it.length <= 6) pinInput = it },
+                            label = { Text("Set 4-6 Digit PIN (Leave blank to disable)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = { viewModel.setPinCode(pinInput) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (pinInput.isBlank()) "Disable PIN Lock" else "Save PIN Lock", fontWeight = FontWeight.Bold)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Fingerprint, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Fingerprint / Face Unlock", fontWeight = FontWeight.SemiBold)
+                            }
+                            Switch(
+                                checked = settings.biometricEnabled,
+                                onCheckedChange = { viewModel.setBiometricEnabled(it) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Add Custom Categories
+            item {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Custom Categories (${customCategories.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        OutlinedTextField(
+                            value = newCatName,
+                            onValueChange = { newCatName = it },
+                            label = { Text("New Category Name") },
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = newCatSub,
+                            onValueChange = { newCatSub = it },
+                            label = { Text("Subcategories (comma-separated)") },
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(if (newCatIsIncome) "Type: Income Category" else "Type: Expense Category", fontWeight = FontWeight.SemiBold)
+                            Switch(checked = newCatIsIncome, onCheckedChange = { newCatIsIncome = it })
+                        }
                         Button(
                             onClick = {
-                                exportCsvLauncher.launch("MoneyTrack_Transactions_$dateTag.csv")
+                                if (newCatName.isNotBlank()) {
+                                    viewModel.addCustomCategory(newCatName, newCatIsIncome, newCatSub.split(","))
+                                    newCatName = ""
+                                    newCatSub = ""
+                                }
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.TableChart, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Export Transactions to CSV")
+                            Text("Save Category", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
 
-            // Full Local Backup & Restore Card
+            // 5. Formatted PDF Statement & Gmail / Cloud Backup
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Offline Backup & Restore",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("PDF Statement & Gmail / Cloud Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it },
+                            label = { Text("Your Gmail Address for Backup") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Save a complete encrypted-safe local JSON snapshot of your accounts, transactions, loans, credit cards, budgets, savings goals, and investments.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
-                                exportBackupLauncher.launch("MoneyTrack_Backup_$dateTag.json")
+                                viewModel.setBackupEmail(emailInput)
+                                scope.launch {
+                                    val pdfFile = viewModel.generatePdfStatement()
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        if (emailInput.isNotBlank()) putExtra(Intent.EXTRA_EMAIL, arrayOf(emailInput))
+                                        putExtra(Intent.EXTRA_SUBJECT, "MoneyTrack Complete PDF Statement")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Export / Share PDF"))
+                                }
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = null)
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Create Full Backup (.json)")
+                            Text("Generate Formatted PDF Report", fontWeight = FontWeight.Bold)
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
+
+                        Button(
                             onClick = {
-                                importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                                viewModel.setBackupEmail(emailInput)
+                                scope.launch {
+                                    val json = viewModel.getJsonBackupData()
+                                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                    val f = File(dir, "MoneyTrack_Backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.json")
+                                    f.writeText(json)
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                                    val emailIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        if (emailInput.isNotBlank()) putExtra(Intent.EXTRA_EMAIL, arrayOf(emailInput))
+                                        putExtra(Intent.EXTRA_SUBJECT, "MoneyTrack Cloud / Gmail Backup")
+                                        putExtra(Intent.EXTRA_TEXT, "Attached is your full MoneyTrack JSON backup file.")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(emailIntent, "Send Backup to Gmail / Drive"))
+                                }
                             },
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.Restore, contentDescription = null)
+                            Icon(Icons.Default.Email, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Restore From Backup File")
+                            Text("Backup Data to Gmail / Google Drive", fontWeight = FontWeight.Bold)
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    saveBackupLauncher.launch("MoneyTrack_Backup_${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.json")
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.CloudUpload, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Save File")
+                            }
+                            OutlinedButton(
+                                onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Restore")
+                            }
                         }
                     }
                 }
             }
 
-            // Data Privacy Guarantee Card
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "100% Offline & Private",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "MoneyTrack requires zero internet permissions, zero cloud accounts, and zero trackers. All financial records stay exclusively on your device.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            item { Spacer(modifier = Modifier.height(78.dp)) }
         }
     }
 }
+// END
