@@ -1,37 +1,38 @@
 package com.moneytrack.data.backup
 
-import com.moneytrack.core.util.DateUtils
 import com.moneytrack.data.local.AccountEntity
 import com.moneytrack.data.local.AccountType
 import com.moneytrack.data.local.BudgetEntity
+import com.moneytrack.data.local.CategoryEntity
 import com.moneytrack.data.local.CreditCardEntity
-import com.moneytrack.data.local.InvestmentEntity
-import com.moneytrack.data.local.InvestmentType
 import com.moneytrack.data.local.LoanEntity
 import com.moneytrack.data.local.MoneyTrackDatabase
 import com.moneytrack.data.local.PaymentMethod
 import com.moneytrack.data.local.RecurrenceFrequency
-import com.moneytrack.data.local.SavingsGoalEntity
 import com.moneytrack.data.local.TransactionEntity
 import com.moneytrack.data.local.TransactionType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class BackupAndExportManager(private val database: MoneyTrackDatabase) {
 
     suspend fun exportTransactionsToCsv(): String {
         val accountsMap = database.accountDao().getAllAccountsOnce().associateBy { it.id }
         val transactions = database.transactionDao().getAllTransactionsOnce()
+        val fmt = SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale.getDefault())
         val sb = StringBuilder()
-        sb.appendLine("ID,Date,Title,Type,Category,Subcategory,Amount_INR,Payment_Method,Account,To_Account,Recurrence,Notes")
+        sb.appendLine("ID,Date_Time,Title,Type,Category,Subcategory,Amount_INR,Payment_Method,Account,To_Account,Card_Settlement,Notes")
         for (tx in transactions) {
             val fromAcc = accountsMap[tx.accountId]?.name ?: "Account #${tx.accountId}"
             val toAcc = tx.toAccountId?.let { accountsMap[it]?.name ?: "Account #$it" } ?: ""
             sb.appendLine(
                 listOf(
                     tx.id.toString(),
-                    csv(DateUtils.formatDate(tx.dateMillis)),
+                    csv(fmt.format(Date(tx.dateMillis))),
                     csv(tx.title),
                     csv(tx.type.name),
                     csv(tx.category),
@@ -40,7 +41,7 @@ class BackupAndExportManager(private val database: MoneyTrackDatabase) {
                     csv(tx.paymentMethod.label),
                     csv(fromAcc),
                     csv(toAcc),
-                    csv(tx.recurrence.name),
+                    tx.isCardBillSettlement.toString(),
                     csv(tx.notes)
                 ).joinToString(",")
             )
@@ -51,7 +52,7 @@ class BackupAndExportManager(private val database: MoneyTrackDatabase) {
     suspend fun exportFullBackupJson(): String {
         val root = JSONObject().apply {
             put("app", "MoneyTrack")
-            put("version", 1)
+            put("version", 2)
             put("exportedAtMillis", System.currentTimeMillis())
         }
         root.put("accounts", JSONArray().apply {
@@ -72,9 +73,18 @@ class BackupAndExportManager(private val database: MoneyTrackDatabase) {
                     put("paymentMethod", t.paymentMethod.name); put("accountId", t.accountId)
                     put("toAccountId", t.toAccountId ?: JSONObject.NULL)
                     put("creditCardId", t.creditCardId ?: JSONObject.NULL)
+                    put("isCardBillSettlement", t.isCardBillSettlement)
                     put("dateMillis", t.dateMillis); put("notes", t.notes)
                     put("recurrence", t.recurrence.name)
                     put("nextRecurringDateMillis", t.nextRecurringDateMillis ?: JSONObject.NULL)
+                })
+            }
+        })
+        root.put("categories", JSONArray().apply {
+            database.categoryDao().getAllCategoriesOnce().forEach { c ->
+                put(JSONObject().apply {
+                    put("id", c.id); put("name", c.name); put("isIncome", c.isIncome)
+                    put("subcategoriesCsv", c.subcategoriesCsv)
                 })
             }
         })
@@ -114,28 +124,6 @@ class BackupAndExportManager(private val database: MoneyTrackDatabase) {
                 })
             }
         })
-        root.put("savingsGoals", JSONArray().apply {
-            database.savingsAndInvestmentDao().getAllSavingsGoalsOnce().forEach { g ->
-                put(JSONObject().apply {
-                    put("id", g.id); put("name", g.name)
-                    put("targetAmount", g.targetAmount.toPlainString())
-                    put("savedAmount", g.savedAmount.toPlainString())
-                    put("targetDateMillis", g.targetDateMillis ?: JSONObject.NULL); put("notes", g.notes)
-                })
-            }
-        })
-        root.put("investments", JSONArray().apply {
-            database.savingsAndInvestmentDao().getAllInvestmentsOnce().forEach { inv ->
-                put(JSONObject().apply {
-                    put("id", inv.id); put("name", inv.name); put("type", inv.type.name)
-                    put("investedAmount", inv.investedAmount.toPlainString())
-                    put("currentValue", inv.currentValue.toPlainString())
-                    put("sipAmount", inv.sipAmount.toPlainString())
-                    put("sipDayOfMonth", inv.sipDayOfMonth ?: JSONObject.NULL)
-                    put("units", inv.units); put("notes", inv.notes)
-                })
-            }
-        })
         return root.toString(2)
     }
 
@@ -170,9 +158,21 @@ class BackupAndExportManager(private val database: MoneyTrackDatabase) {
                     accountId = o.getLong("accountId"),
                     toAccountId = if (o.isNull("toAccountId")) null else o.getLong("toAccountId"),
                     creditCardId = if (o.isNull("creditCardId")) null else o.getLong("creditCardId"),
+                    isCardBillSettlement = o.optBoolean("isCardBillSettlement", false),
                     dateMillis = o.getLong("dateMillis"), notes = o.optString("notes", ""),
                     recurrence = RecurrenceFrequency.valueOf(o.optString("recurrence", "NONE")),
                     nextRecurringDateMillis = if (o.isNull("nextRecurringDateMillis")) null else o.getLong("nextRecurringDateMillis")
+                )
+            )
+        }
+        val catArr = root.optJSONArray("categories") ?: JSONArray()
+        for (i in 0 until catArr.length()) {
+            val o = catArr.getJSONObject(i)
+            database.categoryDao().insertCategory(
+                CategoryEntity(
+                    id = o.getLong("id"), name = o.getString("name"),
+                    isIncome = o.optBoolean("isIncome", false),
+                    subcategoriesCsv = o.optString("subcategoriesCsv", "")
                 )
             )
         }
@@ -217,34 +217,6 @@ class BackupAndExportManager(private val database: MoneyTrackDatabase) {
                     limitAmount = BigDecimal(o.getString("limitAmount")),
                     month = o.getInt("month"), year = o.getInt("year"),
                     alertThresholdPercent = o.optInt("alertThresholdPercent", 80)
-                )
-            )
-        }
-        val goalsArr = root.optJSONArray("savingsGoals") ?: JSONArray()
-        for (i in 0 until goalsArr.length()) {
-            val o = goalsArr.getJSONObject(i)
-            database.savingsAndInvestmentDao().insertSavingsGoal(
-                SavingsGoalEntity(
-                    id = o.getLong("id"), name = o.getString("name"),
-                    targetAmount = BigDecimal(o.getString("targetAmount")),
-                    savedAmount = BigDecimal(o.getString("savedAmount")),
-                    targetDateMillis = if (o.isNull("targetDateMillis")) null else o.getLong("targetDateMillis"),
-                    notes = o.optString("notes", "")
-                )
-            )
-        }
-        val invArr = root.optJSONArray("investments") ?: JSONArray()
-        for (i in 0 until invArr.length()) {
-            val o = invArr.getJSONObject(i)
-            database.savingsAndInvestmentDao().insertInvestment(
-                InvestmentEntity(
-                    id = o.getLong("id"), name = o.getString("name"),
-                    type = InvestmentType.valueOf(o.getString("type")),
-                    investedAmount = BigDecimal(o.getString("investedAmount")),
-                    currentValue = BigDecimal(o.getString("currentValue")),
-                    sipAmount = BigDecimal(o.optString("sipAmount", "0")),
-                    sipDayOfMonth = if (o.isNull("sipDayOfMonth")) null else o.getInt("sipDayOfMonth"),
-                    units = o.optString("units", ""), notes = o.optString("notes", "")
                 )
             )
         }
