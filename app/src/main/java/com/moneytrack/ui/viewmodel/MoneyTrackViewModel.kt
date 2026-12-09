@@ -1,24 +1,30 @@
 package com.moneytrack.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.moneytrack.core.util.DateUtils
+import com.moneytrack.data.backup.PdfExportManager
 import com.moneytrack.data.local.AccountBalanceHistoryEntity
 import com.moneytrack.data.local.AccountEntity
 import com.moneytrack.data.local.AccountType
 import com.moneytrack.data.local.BudgetEntity
+import com.moneytrack.data.local.CategoryEntity
 import com.moneytrack.data.local.CreditCardEntity
 import com.moneytrack.data.local.CreditCardPaymentEntity
-import com.moneytrack.data.local.InvestmentEntity
-import com.moneytrack.data.local.InvestmentType
 import com.moneytrack.data.local.LoanEntity
 import com.moneytrack.data.local.LoanPaymentEntity
+import com.moneytrack.data.local.MoneyTrackDatabase
 import com.moneytrack.data.local.PaymentMethod
 import com.moneytrack.data.local.RecurrenceFrequency
-import com.moneytrack.data.local.SavingsGoalEntity
 import com.moneytrack.data.local.TransactionEntity
 import com.moneytrack.data.local.TransactionType
+import com.moneytrack.data.preferences.AppAccentColor
+import com.moneytrack.data.preferences.AppPreferences
+import com.moneytrack.data.preferences.AppThemeMode
+import com.moneytrack.data.preferences.CalendarSpanMode
+import com.moneytrack.data.preferences.UserSettingsState
 import com.moneytrack.data.repository.MoneyTrackRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -30,17 +36,31 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+data class CalendarDaySummary(
+    val date: LocalDate,
+    val income: BigDecimal = BigDecimal.ZERO,
+    val expense: BigDecimal = BigDecimal.ZERO,
+    val creditCardSpend: BigDecimal = BigDecimal.ZERO,
+    val transferAmount: BigDecimal = BigDecimal.ZERO,
+    val entryCount: Int = 0
+) {
+    val netAmount: BigDecimal get() = income - expense
+}
 
 data class DashboardSummary(
     val totalAvailableBalance: BigDecimal = BigDecimal.ZERO,
     val totalMonthlyIncome: BigDecimal = BigDecimal.ZERO,
     val totalMonthlyExpense: BigDecimal = BigDecimal.ZERO,
-    val currentSavings: BigDecimal = BigDecimal.ZERO,
-    val totalInvestmentsCurrentValue: BigDecimal = BigDecimal.ZERO,
+    val netSavingsThisMonth: BigDecimal = BigDecimal.ZERO,
     val outstandingLoans: BigDecimal = BigDecimal.ZERO,
     val totalCreditCardOutstanding: BigDecimal = BigDecimal.ZERO,
     val upcomingEmis: List<LoanEntity> = emptyList(),
@@ -58,9 +78,10 @@ data class BudgetStatusItem(
 )
 
 enum class ReportPeriod(val label: String) {
-    DAILY("Daily"),
     WEEKLY("Weekly"),
-    MONTHLY("Monthly")
+    MONTHLY("Monthly"),
+    QUARTERLY("Quarterly"),
+    YEARLY("Yearly")
 }
 
 data class MonthlyTrendPoint(
@@ -72,6 +93,7 @@ data class MonthlyTrendPoint(
 data class AnalyticsSummary(
     val periodIncome: BigDecimal = BigDecimal.ZERO,
     val periodExpense: BigDecimal = BigDecimal.ZERO,
+    val periodCreditCardSpend: BigDecimal = BigDecimal.ZERO,
     val savingsRatePercent: BigDecimal = BigDecimal.ZERO,
     val categorySpending: List<Pair<String, BigDecimal>> = emptyList(),
     val monthlyTrends: List<MonthlyTrendPoint> = emptyList(),
@@ -80,20 +102,34 @@ data class AnalyticsSummary(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewModel() {
+class MoneyTrackViewModel(
+    private val repository: MoneyTrackRepository,
+    private val preferences: AppPreferences,
+    private val pdfManager: PdfExportManager
+) : ViewModel() {
 
-    private val _darkThemeOverride = MutableStateFlow<Boolean?>(null)
-    val darkThemeOverride: StateFlow<Boolean?> = _darkThemeOverride.asStateFlow()
+    val settings: StateFlow<UserSettingsState> = preferences.state
 
-    fun toggleTheme() {
-        _darkThemeOverride.value = when (_darkThemeOverride.value) {
-            null -> true; true -> false; false -> null
-        }
+    private val _isUnlocked = MutableStateFlow(preferences.state.value.pinCode.isBlank())
+    val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
+
+    fun unlockApp() { _isUnlocked.value = true }
+    fun lockApp() { if (settings.value.pinCode.isNotBlank()) _isUnlocked.value = false }
+
+    fun setThemeMode(mode: AppThemeMode) = preferences.setThemeMode(mode)
+    fun setAccentColor(color: AppAccentColor) = preferences.setAccentColor(color)
+    fun setBlurIntensity(value: Float) = preferences.setBlurIntensity(value)
+    fun togglePrivacyMask() = preferences.togglePrivacyMask()
+    fun setPinCode(pin: String) {
+        preferences.setPinCode(pin)
+        if (pin.isBlank()) _isUnlocked.value = true
     }
+    fun setBiometricEnabled(enabled: Boolean) = preferences.setBiometricEnabled(enabled)
+    fun setBackupEmail(email: String) = preferences.setBackupEmail(email)
+    fun setCalendarSpanMode(mode: CalendarSpanMode) = preferences.setCalendarMode(mode)
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
-
     fun clearStatusMessage() { _statusMessage.value = null }
 
     val accounts: StateFlow<List<AccountEntity>> = repository.allAccounts
@@ -102,49 +138,97 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
     val allTransactions: StateFlow<List<TransactionEntity>> = repository.allTransactions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val customCategories: StateFlow<List<CategoryEntity>> = repository.allCategories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val loans: StateFlow<List<LoanEntity>> = repository.allLoans
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val creditCards: StateFlow<List<CreditCardEntity>> = repository.allCreditCards
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val savingsGoals: StateFlow<List<SavingsGoalEntity>> = repository.allSavingsGoals
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val investments: StateFlow<List<InvestmentEntity>> = repository.allInvestments
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     init {
         viewModelScope.launch { repository.processDueRecurringTransactions() }
     }
 
+    // Calendar Hub State
+    private val _selectedDate = MutableStateFlow(LocalDate.now())
+    val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+
+    private val _focusedYearMonth = MutableStateFlow(YearMonth.now())
+    val focusedYearMonth: StateFlow<YearMonth> = _focusedYearMonth.asStateFlow()
+
+    fun selectDate(date: LocalDate) {
+        _selectedDate.value = date
+        _focusedYearMonth.value = YearMonth.from(date)
+    }
+
+    fun changeFocusedMonth(deltaMonths: Long) {
+        val next = _focusedYearMonth.value.plusMonths(deltaMonths)
+        _focusedYearMonth.value = next
+    }
+
+    val calendarDaySummaries: StateFlow> = allTransactions
+        .combine(_selectedDate) { txs, _ ->
+            val zone = ZoneId.systemDefault()
+            txs.groupBy { Instant.ofEpochMilli(it.dateMillis).atZone(zone).toLocalDate() }
+                .mapValues { (date, list) ->
+                    var inc = BigDecimal.ZERO
+                    var exp = BigDecimal.ZERO
+                    var cc = BigDecimal.ZERO
+                    var trf = BigDecimal.ZERO
+                    for (t in list) {
+                        when {
+                            t.isCardBillSettlement -> trf += t.amount
+                            t.type == TransactionType.INCOME -> inc += t.amount
+                            t.type == TransactionType.EXPENSE && t.paymentMethod == PaymentMethod.CREDIT_CARD -> {
+                                exp += t.amount
+                                cc += t.amount
+                            }
+                            t.type == TransactionType.EXPENSE -> exp += t.amount
+                            t.type == TransactionType.TRANSFER -> trf += t.amount
+                        }
+                    }
+                    CalendarDaySummary(
+                        date = date,
+                        income = inc,
+                        expense = exp,
+                        creditCardSpend = cc,
+                        transferAmount = trf,
+                        entryCount = list.size
+                    )
+                }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val selectedDateTransactions: StateFlow<List<TransactionEntity>> = combine(
+        allTransactions, _selectedDate
+    ) { txs, date ->
+        val zone = ZoneId.systemDefault()
+        txs.filter { Instant.ofEpochMilli(it.dateMillis).atZone(zone).toLocalDate() == date }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Search & Filters
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val _selectedTypeFilter = MutableStateFlow<TransactionType?>(null)
     val selectedTypeFilter: StateFlow<TransactionType?> = _selectedTypeFilter.asStateFlow()
 
-    private val _selectedCategoryFilter = MutableStateFlow<String?>(null)
-    val selectedCategoryFilter: StateFlow<String?> = _selectedCategoryFilter.asStateFlow()
-
     private val _selectedAccountFilter = MutableStateFlow<Long?>(null)
     val selectedAccountFilter: StateFlow<Long?> = _selectedAccountFilter.asStateFlow()
 
     fun updateSearchQuery(query: String) { _searchQuery.value = query }
     fun updateTypeFilter(type: TransactionType?) { _selectedTypeFilter.value = type }
-    fun updateCategoryFilter(category: String?) { _selectedCategoryFilter.value = category }
     fun updateAccountFilter(accountId: Long?) { _selectedAccountFilter.value = accountId }
-
     fun clearTransactionFilters() {
         _searchQuery.value = ""
         _selectedTypeFilter.value = null
-        _selectedCategoryFilter.value = null
         _selectedAccountFilter.value = null
     }
 
     val filteredTransactions: StateFlow<List<TransactionEntity>> = combine(
-        allTransactions, _searchQuery, _selectedTypeFilter, _selectedCategoryFilter, _selectedAccountFilter
-    ) { list, query, typeFilter, catFilter, accFilter ->
+        allTransactions, _searchQuery, _selectedTypeFilter, _selectedAccountFilter
+    ) { list, query, typeFilter, accFilter ->
         list.filter { tx ->
             val matchesQuery = query.isBlank() ||
                 tx.title.contains(query, ignoreCase = true) ||
@@ -152,9 +236,8 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
                 tx.subcategory.contains(query, ignoreCase = true) ||
                 tx.notes.contains(query, ignoreCase = true)
             val matchesType = typeFilter == null || tx.type == typeFilter
-            val matchesCategory = catFilter == null || tx.category.equals(catFilter, ignoreCase = true)
             val matchesAccount = accFilter == null || tx.accountId == accFilter || tx.toAccountId == accFilter
-            matchesQuery && matchesType && matchesCategory && matchesAccount
+            matchesQuery && matchesType && matchesAccount
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -164,37 +247,36 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
     }
 
     val dashboardSummary: StateFlow<DashboardSummary> = combine(
-        accounts, allTransactions, loans, creditCards, combine(savingsGoals, investments) { g, i -> g to i }
-    ) { accList, txList, loanList, cardList, (goalList, invList) ->
+        accounts, allTransactions, loans, creditCards
+    ) { accList, txList, loanList, cardList ->
         val now = LocalDate.now()
         val (monthStart, monthEnd) = monthBounds(now.year, now.monthValue)
         val totalBalance = accList.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentBalance }
         val monthlyTx = txList.filter { it.dateMillis in monthStart..monthEnd }
-        val monthlyIncome = monthlyTx.filter { it.type == TransactionType.INCOME }.fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-        val monthlyExpense = monthlyTx.filter { it.type == TransactionType.EXPENSE }.fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-        val totalGoalSavings = goalList.fold(BigDecimal.ZERO) { acc, g -> acc + g.savedAmount }
-        val totalInvCurrent = invList.fold(BigDecimal.ZERO) { acc, inv -> acc + inv.currentValue }
+        val monthlyIncome = monthlyTx.filter { it.type == TransactionType.INCOME }
+            .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
+        val monthlyExpense = monthlyTx.filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement }
+            .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
         val activeLoans = loanList.filter { !it.isClosed }
-        val categoryMap = monthlyTx.filter { it.type == TransactionType.EXPENSE }
+        val categoryMap = monthlyTx.filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement }
             .groupBy { it.category }.mapValues { (_, list) -> list.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount } }
 
         DashboardSummary(
             totalAvailableBalance = totalBalance,
             totalMonthlyIncome = monthlyIncome,
             totalMonthlyExpense = monthlyExpense,
-            currentSavings = totalGoalSavings + totalInvCurrent,
-            totalInvestmentsCurrentValue = totalInvCurrent,
+            netSavingsThisMonth = monthlyIncome - monthlyExpense,
             outstandingLoans = activeLoans.fold(BigDecimal.ZERO) { acc, l -> acc + l.remainingPrincipal },
             totalCreditCardOutstanding = cardList.fold(BigDecimal.ZERO) { acc, c -> acc + c.outstandingAmount },
             upcomingEmis = activeLoans.sortedBy { it.nextEmiDateMillis }.take(3),
-            recentTransactions = txList.take(6),
+            recentTransactions = txList.take(8),
             categoryExpenseMap = categoryMap
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardSummary())
 
+    // Budgets
     private val _selectedBudgetMonthYear = MutableStateFlow(LocalDate.now().let { it.monthValue to it.year })
     val selectedBudgetMonthYear: StateFlow<Pair<Int, Int>> = _selectedBudgetMonthYear.asStateFlow()
-
     fun setBudgetMonthYear(month: Int, year: Int) { _selectedBudgetMonthYear.value = month to year }
 
     val budgetStatusList: StateFlow<List<BudgetStatusItem>> = _selectedBudgetMonthYear
@@ -203,8 +285,8 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
                 val (currStart, currEnd) = monthBounds(year, month)
                 val prevDate = LocalDate.of(year, month, 1).minusMonths(1)
                 val (prevStart, prevEnd) = monthBounds(prevDate.year, prevDate.monthValue)
-                val currExpenses = txs.filter { it.type == TransactionType.EXPENSE && it.dateMillis in currStart..currEnd }
-                val prevExpenses = txs.filter { it.type == TransactionType.EXPENSE && it.dateMillis in prevStart..prevEnd }
+                val currExpenses = txs.filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement && it.dateMillis in currStart..currEnd }
+                val prevExpenses = txs.filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement && it.dateMillis in prevStart..prevEnd }
 
                 budgets.map { budget ->
                     val spentCurr = if (budget.category.equals("OVERALL", ignoreCase = true)) {
@@ -227,9 +309,9 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Reports & Analytics
     private val _selectedReportPeriod = MutableStateFlow(ReportPeriod.MONTHLY)
     val selectedReportPeriod: StateFlow<ReportPeriod> = _selectedReportPeriod.asStateFlow()
-
     fun setReportPeriod(period: ReportPeriod) { _selectedReportPeriod.value = period }
 
     val analyticsSummary: StateFlow<AnalyticsSummary> = combine(
@@ -237,18 +319,20 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
     ) { txs, loanList, period ->
         val today = LocalDate.now()
         val (startMillis, endMillis) = when (period) {
-            ReportPeriod.DAILY -> DateUtils.toEpochMillis(today) to (DateUtils.toEpochMillis(today) + 86_399_999L)
             ReportPeriod.WEEKLY -> DateUtils.toEpochMillis(today.minusDays(6)) to (DateUtils.toEpochMillis(today) + 86_399_999L)
             ReportPeriod.MONTHLY -> monthBounds(today.year, today.monthValue)
+            ReportPeriod.QUARTERLY -> DateUtils.toEpochMillis(today.minusMonths(3).withDayOfMonth(1)) to (DateUtils.toEpochMillis(today) + 86_399_999L)
+            ReportPeriod.YEARLY -> DateUtils.toEpochMillis(today.withDayOfYear(1)) to (DateUtils.toEpochMillis(today) + 86_399_999L)
         }
         val periodTx = txs.filter { it.dateMillis in startMillis..endMillis }
         val pIncome = periodTx.filter { it.type == TransactionType.INCOME }.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
-        val pExpense = periodTx.filter { it.type == TransactionType.EXPENSE }.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+        val pExpense = periodTx.filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement }.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+        val pCardSpend = periodTx.filter { it.type == TransactionType.EXPENSE && it.paymentMethod == PaymentMethod.CREDIT_CARD }.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
         val savingsRate = if (pIncome > BigDecimal.ZERO) {
             (pIncome - pExpense).max(BigDecimal.ZERO).divide(pIncome, 4, RoundingMode.HALF_UP).multiply(BigDecimal("100")).setScale(1, RoundingMode.HALF_UP)
         } else BigDecimal.ZERO
 
-        val catSpending = periodTx.filter { it.type == TransactionType.EXPENSE }
+        val catSpending = periodTx.filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement }
             .groupBy { it.category }.map { (cat, items) -> cat to items.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount } }
             .sortedByDescending { it.second }
 
@@ -260,13 +344,13 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
             MonthlyTrendPoint(
                 label = targetMonth.format(monthFormatter),
                 income = mTx.filter { it.type == TransactionType.INCOME }.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount },
-                expense = mTx.filter { it.type == TransactionType.EXPENSE }.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+                expense = mTx.filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement }.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
             )
         }
 
         AnalyticsSummary(
-            periodIncome = pIncome, periodExpense = pExpense, savingsRatePercent = savingsRate,
-            categorySpending = catSpending, monthlyTrends = trends,
+            periodIncome = pIncome, periodExpense = pExpense, periodCreditCardSpend = pCardSpend,
+            savingsRatePercent = savingsRate, categorySpending = catSpending, monthlyTrends = trends,
             totalLoanPrincipalRemaining = loanList.filter { !it.isClosed }.fold(BigDecimal.ZERO) { acc, l -> acc + l.remainingPrincipal },
             totalLoanInterestPaid = loanList.fold(BigDecimal.ZERO) { acc, l -> acc + l.totalInterestPaid }
         )
@@ -292,20 +376,38 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
     ) {
         viewModelScope.launch {
             repository.saveTransaction(existingId, title, amount, type, category, subcategory, paymentMethod, accountId, toAccountId, creditCardId, dateMillis, notes, recurrence)
-            _statusMessage.value = if (existingId == null) "Transaction saved." else "Transaction updated."
+            _statusMessage.value = if (existingId == null) "Entry saved." else "Entry updated."
         }
     }
 
     fun deleteTransaction(tx: TransactionEntity) {
-        viewModelScope.launch { repository.deleteTransaction(tx); _statusMessage.value = "Transaction deleted." }
+        viewModelScope.launch { repository.deleteTransaction(tx); _statusMessage.value = "Entry deleted." }
     }
 
-    fun addLoan(name: String, lenderName: String, principalAmount: BigDecimal, annualInterestRate: BigDecimal, tenureMonths: Int, startDateMillis: Long, linkedAccountId: Long?) {
-        viewModelScope.launch { repository.addLoan(name, lenderName, principalAmount, annualInterestRate, tenureMonths, startDateMillis, linkedAccountId); _statusMessage.value = "Loan '$name' added." }
+    fun addCustomCategory(name: String, isIncome: Boolean, subcategories: List<String>) {
+        viewModelScope.launch {
+            repository.addCustomCategory(name, isIncome, subcategories)
+            _statusMessage.value = "Category '$name' added."
+        }
+    }
+
+    fun deleteCustomCategory(cat: CategoryEntity) {
+        viewModelScope.launch { repository.deleteCategory(cat); _statusMessage.value = "Category removed." }
+    }
+
+    fun addLoan(
+        name: String, lenderName: String, principalAmount: BigDecimal,
+        annualInterestRate: BigDecimal, tenureMonths: Int, startDateMillis: Long,
+        linkedAccountId: Long?, alreadyPaidEmis: Int = 0
+    ) {
+        viewModelScope.launch {
+            repository.addLoan(name, lenderName, principalAmount, annualInterestRate, tenureMonths, startDateMillis, linkedAccountId, alreadyPaidEmis)
+            _statusMessage.value = "Loan '$name' added."
+        }
     }
 
     fun payLoanEmi(loan: LoanEntity, customAmount: BigDecimal?, accountId: Long?, notes: String) {
-        viewModelScope.launch { repository.payLoanEmi(loan, customAmount, accountId, notes); _statusMessage.value = "EMI recorded for ${loan.name}." }
+        viewModelScope.launch { repository.payLoanEmi(loan, customAmount, accountId, notes); _statusMessage.value = "EMI recorded." }
     }
 
     fun deleteLoan(loan: LoanEntity) {
@@ -313,11 +415,11 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
     }
 
     fun addCreditCard(cardName: String, bankName: String, last4Digits: String, creditLimit: BigDecimal, outstandingAmount: BigDecimal, billingCycleStartDay: Int, statementDay: Int, paymentDueDay: Int) {
-        viewModelScope.launch { repository.addCreditCard(cardName, bankName, last4Digits, creditLimit, outstandingAmount, billingCycleStartDay, statementDay, paymentDueDay); _statusMessage.value = "Credit Card '$cardName' added." }
+        viewModelScope.launch { repository.addCreditCard(cardName, bankName, last4Digits, creditLimit, outstandingAmount, billingCycleStartDay, statementDay, paymentDueDay); _statusMessage.value = "Credit Card added." }
     }
 
     fun payCreditCardBill(card: CreditCardEntity, amount: BigDecimal, fromAccountId: Long?, notes: String) {
-        viewModelScope.launch { repository.payCreditCardBill(card, amount, fromAccountId, notes); _statusMessage.value = "Bill payment recorded for ${card.cardName}." }
+        viewModelScope.launch { repository.payCreditCardBill(card, amount, fromAccountId, notes); _statusMessage.value = "Card bill settled (no double-counting)." }
     }
 
     fun deleteCreditCard(card: CreditCardEntity) {
@@ -332,26 +434,7 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
         viewModelScope.launch { repository.deleteBudget(budget); _statusMessage.value = "Budget removed." }
     }
 
-    fun saveSavingsGoal(existingId: Long? = null, name: String, targetAmount: BigDecimal, savedAmount: BigDecimal, targetDateMillis: Long?, notes: String) {
-        viewModelScope.launch { repository.saveSavingsGoal(existingId, name, targetAmount, savedAmount, targetDateMillis, notes); _statusMessage.value = "Savings goal saved." }
-    }
-
-    fun contributeToGoal(goal: SavingsGoalEntity, amount: BigDecimal, fromAccountId: Long?) {
-        viewModelScope.launch { repository.contributeToSavingsGoal(goal, amount, fromAccountId); _statusMessage.value = "Added savings to ${goal.name}." }
-    }
-
-    fun deleteSavingsGoal(goal: SavingsGoalEntity) {
-        viewModelScope.launch { repository.deleteSavingsGoal(goal); _statusMessage.value = "Savings goal deleted." }
-    }
-
-    fun saveInvestment(existingId: Long? = null, name: String, type: InvestmentType, investedAmount: BigDecimal, currentValue: BigDecimal, sipAmount: BigDecimal, sipDayOfMonth: Int?, units: String, notes: String) {
-        viewModelScope.launch { repository.saveInvestment(existingId, name, type, investedAmount, currentValue, sipAmount, sipDayOfMonth, units, notes); _statusMessage.value = "Investment saved." }
-    }
-
-    fun deleteInvestment(investment: InvestmentEntity) {
-        viewModelScope.launch { repository.deleteInvestment(investment); _statusMessage.value = "Investment removed." }
-    }
-
+    suspend fun generatePdfStatement(): File = pdfManager.generateFullReportPdf(settings.value.backupEmail)
     suspend fun getCsvExportData(): String = repository.generateTransactionsCsv()
     suspend fun getJsonBackupData(): String = repository.generateFullBackupJson()
 
@@ -363,13 +446,15 @@ class MoneyTrackViewModel(private val repository: MoneyTrackRepository) : ViewMo
     }
 }
 
-class MoneyTrackViewModelFactory(
-    private val repository: MoneyTrackRepository
-) : ViewModelProvider.Factory {
+class MoneyTrackViewModelFactory(private val context: Context) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(MoneyTrackViewModel::class.java)) {
-            return MoneyTrackViewModel(repository) as T
+            val db = MoneyTrackDatabase.getInstance(context)
+            val repo = MoneyTrackRepository(db)
+            val prefs = AppPreferences(context)
+            val pdf = PdfExportManager(context, db)
+            return MoneyTrackViewModel(repo, prefs, pdf) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }
