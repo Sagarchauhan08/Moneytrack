@@ -366,4 +366,437 @@ fun DashboardScreen(
                 GlassButton(
                     text = "Add entry",
                     icon = Icons.Rounded.Add,
-                    variant = GlassButtonVariant.PRIMARY
+                    variant = GlassButtonVariant.PRIMARY,
+                    onClick = {
+                        editingTx = null
+                        showEntrySheet = true
+                    }
+                )
+            }
+        }
+
+        // Entry Cards for Selected Date (Newest First)
+        if (selectedDateTxs.isEmpty()) {
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "No entries on ${DateUtils.formatDayHeading(selectedDate)}. Tap \"Add entry\" to log income, expenses, or transfers.",
+                        fontSize = 14.sp,
+                        color = tokens.textSecondary
+                    )
+                }
+            }
+        } else {
+            items(selectedDateTxs, key = { it.id }) { tx ->
+                CalendarEntryRowCard(
+                    tx = tx,
+                    accountName = accountMap[tx.accountId]?.name ?: "Account",
+                    isMasked = mask,
+                    onEdit = {
+                        editingTx = tx
+                        showEntrySheet = true
+                    },
+                    onDeleteRequest = { deleteCandidate = tx }
+                )
+            }
+        }
+    }
+
+    // Add / Edit Entry Bottom Sheet
+    if (showEntrySheet) {
+        val defaultMillis = remember(selectedDate, editingTx) {
+            editingTx?.dateMillis ?: DateUtils.combineDateAndTime(selectedDate, LocalTime.now())
+        }
+        TransactionEditorSheet(
+            existing = editingTx,
+            initialDateMillis = defaultMillis,
+            defaultAccountId = viewModel.preferredDefaultAccountId(),
+            accounts = accounts,
+            creditCards = creditCards,
+            customCategories = customCategories,
+            onAddCustomCategory = { name, isInc, subs ->
+                viewModel.addCustomCategory(name, isInc, subs)
+            },
+            onAddSubcategoryToCategory = { parentCat, isInc, newSub ->
+                viewModel.addSubcategoryToExistingCategory(parentCat, isInc, newSub)
+            },
+            onDismiss = { showEntrySheet = false },
+            onSave = { title, amount, type, category, subcat, method, accId, toAccId, cardId, dateMillis, notes, recurrence, isIntermediary ->
+                viewModel.saveTransaction(
+                    existingId = editingTx?.id,
+                    title = title,
+                    amount = amount,
+                    type = type,
+                    category = category,
+                    subcategory = subcat,
+                    paymentMethod = method,
+                    accountId = accId,
+                    toAccountId = toAccId,
+                    creditCardId = cardId,
+                    dateMillis = dateMillis,
+                    notes = notes,
+                    recurrence = recurrence,
+                    isIntermediary = isIntermediary
+                )
+                showEntrySheet = false
+            }
+        )
+    }
+
+    // Delete Confirmation Dialog
+    deleteCandidate?.let { tx ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("Delete entry?", fontWeight = FontWeight.Bold) },
+            text = { Text("Remove \"${tx.title}\" (${CurrencyUtils.formatInr(tx.amount)}) and revert its account balance?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteTransaction(tx)
+                    deleteCandidate = null
+                }) {
+                    Text("Delete", color = Color(0xFFE11D48), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Profile Name & Internal Photo Sheet
+    if (showProfileSheet) {
+        ProfileEditorSheet(
+            currentName = settings.userName,
+            currentPhotoPath = settings.profilePhotoPath,
+            onSave = { newName, newPhotoPath ->
+                viewModel.setUserName(newName)
+                viewModel.setProfilePhotoPath(newPhotoPath)
+                showProfileSheet = false
+            },
+            onDismiss = { showProfileSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun CountChipCard(
+    count: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalGlassTokens.current
+    GlassCard(
+        radius = 18.dp,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 58.dp)
+    ) {
+        Text(
+            text = count.toString(),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.textPrimary
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = tokens.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun CalendarLegendItem(color: Color, label: String) {
+    val tokens = LocalGlassTokens.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textSecondary
+        )
+    }
+}
+
+@Composable
+private fun MondayFirstMonthGrid(
+    yearMonth: YearMonth,
+    selectedDate: LocalDate,
+    daySummaries: Map<LocalDate, CalendarDaySummary>,
+    highSpendThreshold: BigDecimal,
+    isMasked: Boolean,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    val firstDay = yearMonth.atDay(1)
+    val startOffset = firstDay.dayOfWeek.value - 1 // Monday = 0
+    val daysInMonth = yearMonth.lengthOfMonth()
+    val totalCells = ((startOffset + daysInMonth + 6) / 7) * 7
+
+    Row(modifier = Modifier.fillMaxWidth()) {
+        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { day ->
+            Text(
+                text = day,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textMuted
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        (0 until totalCells).chunked(7).forEach { week ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                week.forEach { cellIndex ->
+                    val dayNum = cellIndex - startOffset + 1
+                    if (dayNum in 1..daysInMonth) {
+                        val date = yearMonth.atDay(dayNum)
+                        val summary = daySummaries[date]
+                        val isSelected = date == selectedDate
+                        val net = summary?.netAmount ?: BigDecimal.ZERO
+                        val hasNonZeroNet = summary != null && net.compareTo(BigDecimal.ZERO) != 0
+
+                        val badgeBg = when {
+                            !hasNonZeroNet -> Color.Transparent
+                            summary!!.creditCardSpend > BigDecimal.ZERO && summary.creditCardSpend >= summary.expense -> CardDueViolet
+                            net > BigDecimal.ZERO -> NetSavedGreen
+                            summary.expense >= highSpendThreshold -> HighSpendCoral
+                            else -> HighSpendCoral.copy(alpha = 0.85f)
+                        }
+                        val badgeTextColor = when {
+                            net > BigDecimal.ZERO -> Color(0xFF04281C)
+                            else -> Color.White
+                        }
+
+                        val cellShape = RoundedCornerShape(12.dp)
+                        val cellFill = when {
+                            isSelected -> CardDueViolet.copy(alpha = if (tokens.isDark) 0.24f else 0.14f)
+                            else -> tokens.rowFill
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(cellShape)
+                                .background(cellFill)
+                                .then(
+                                    if (isSelected) Modifier.border(2.dp, HighSpendCoral, cellShape)
+                                    else Modifier.border(0.5.dp, tokens.borderColor.copy(alpha = 0.45f), cellShape)
+                                )
+                                .clickable { onSelectDate(date) }
+                                .padding(horizontal = 2.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = dayNum.toString(),
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = tokens.textPrimary
+                            )
+                            if (hasNonZeroNet) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(badgeBg)
+                                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = CurrencyUtils.formatCompactCalendarNet(net, masked = isMasked),
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = badgeTextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f).height(48.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CalendarEntryRowCard(
+    tx: TransactionEntity,
+    accountName: String,
+    isMasked: Boolean,
+    onEdit: () -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val isIncome = tx.type == TransactionType.INCOME
+    val isNeutral = tx.type == TransactionType.TRANSFER || tx.isCardBillSettlement
+    val formattedAmount = CurrencyUtils.formatSignedInr(
+        amount = tx.amount,
+        isIncome = isIncome,
+        isNeutral = isNeutral,
+        masked = isMasked
+    )
+
+    GlassCard(
+        radius = 20.dp,
+        fillColor = tokens.rowFill,
+        contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+        onClick = onEdit,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tx.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = CategoryDefaults.formatCategorySubcategoryLine(tx.category, tx.subcategory),
+                    fontSize = 12.sp,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${tx.paymentMethod.label} · $accountName · ${DateUtils.formatListTime(tx.dateMillis)}",
+                    fontSize = 12.sp,
+                    color = tokens.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+            AmountPill(
+                formattedAmount = formattedAmount,
+                isIncome = isIncome
+            )
+
+            Box {
+                GlassIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = "More options for ${tx.title}",
+                    onClick = { menuExpanded = true },
+                    containerColor = Color.Transparent
+                )
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Edit") },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = Color(0xFFE11D48)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDeleteRequest()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileEditorSheet(
+    currentName: String,
+    currentPhotoPath: String,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val tokens = LocalGlassTokens.current
+    var name by remember { mutableStateOf(currentName) }
+    var photoPath by remember { mutableStateOf(currentPhotoPath) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val destFile = File(context.filesDir, "profile_avatar.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    destFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                photoPath = destFile.absolutePath
+            }
+        }
+    }
+
+    GlassSheet(onDismiss = onDismiss) {
+        Text(
+            text = "Edit Profile",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.textPrimary
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        GlassField(
+            label = "Display name",
+            value = name,
+            onValueChange = { name = it }
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        GlassButton(
+            text = if (photoPath.isBlank()) "Choose profile photo" else "Change profile photo",
+            icon = Icons.Rounded.PhotoCamera,
+            variant = GlassButtonVariant.GLASS,
+            onClick = { imagePicker.launch("image/*") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassButton(
+                text = "Cancel",
+                variant = GlassButtonVariant.GLASS,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f)
+            )
+            GlassButton(
+                text = "Save profile",
+                variant = GlassButtonVariant.PRIMARY,
+                onClick = { onSave(name.ifBlank { "Sagar Chauhan" }, photoPath) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
