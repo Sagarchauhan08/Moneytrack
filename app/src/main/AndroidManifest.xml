@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"
@@ -11,6 +12,7 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
+        <!-- Default Original Launcher Icon (Untouched Default) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -20,6 +22,62 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Switchable Icon Style: Warm Ivory Light -->
+        <activity-alias
+            android:name=".LauncherAliasLight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Switchable Icon Style: Midnight Dark -->
+        <activity-alias
+            android:name=".LauncherAliasDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Switchable Icon Style: Coral & Gold -->
+        <activity-alias
+            android:name=".LauncherAliasCoral"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Switchable Icon Style: Sage Emerald -->
+        <activity-alias
+            android:name=".LauncherAliasEmerald"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"
