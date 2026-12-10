@@ -1,12 +1,16 @@
 package com.moneytrack.ui.screens
 
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,33 +25,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,327 +54,797 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moneytrack.data.preferences.AppAccentColor
+import com.moneytrack.data.preferences.AppIconStyle
 import com.moneytrack.data.preferences.AppThemeMode
+import com.moneytrack.domain.model.CategoryDefaults
+import com.moneytrack.ui.components.GlassButton
+import com.moneytrack.ui.components.GlassButtonVariant
+import com.moneytrack.ui.components.GlassCard
+import com.moneytrack.ui.components.GlassField
+import com.moneytrack.ui.components.GlassIconButton
+import com.moneytrack.ui.components.SegmentedControl
+import com.moneytrack.ui.theme.LocalGlassTokens
 import com.moneytrack.ui.viewmodel.MoneyTrackViewModel
 import kotlinx.coroutines.launch
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
+    val tokens = LocalGlassTokens.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var pinInput by remember(settings.pinCode) { mutableStateOf(settings.pinCode) }
-    var emailInput by remember(settings.backupEmail) { mutableStateOf(settings.backupEmail) }
-    var newCatName by remember { mutableStateOf("") }
-    var newCatSub by remember { mutableStateOf("") }
-    var newCatIsIncome by remember { mutableStateOf(false) }
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
 
+    var pinDraft by remember(settings.pinCode) { mutableStateOf(settings.pinCode) }
+    var gmailDraft by remember(settings.backupEmail) { mutableStateOf(settings.backupEmail) }
+
+    // Custom categories & direct subcategory creation state
+    var categoryModeIndex by remember { mutableIntStateOf(0) } // 0 = Add to existing category, 1 = New category
+    var catTypeIndex by remember { mutableIntStateOf(0) } // 0 = Expense, 1 = Income
+    val isIncomeCat = catTypeIndex == 1
+    val existingCatOptions = remember(isIncomeCat, customCategories) {
+        CategoryDefaults.mergedCategoryNames(isIncomeCat, customCategories)
+    }
+    var selectedExistingCat by remember(existingCatOptions) {
+        mutableStateOf(existingCatOptions.firstOrNull() ?: "Food & Dining")
+    }
+    var existingCatMenuOpen by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
+    var subcategoriesCsv by remember { mutableStateOf("") }
+
+    // Restore JSON file picker
     val restoreLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            scope.launch {
-                val jsonText = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                if (!jsonText.isNullOrBlank()) viewModel.restoreFromBackupJson(jsonText)
+            runCatching {
+                val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (!content.isNullOrBlank()) {
+                    viewModel.restoreFromBackupJson(content)
+                }
             }
         }
     }
 
-    val saveBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                val jsonText = viewModel.getJsonBackupData()
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(jsonText) }
-            }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                text = "Settings",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary
+            )
         }
-    }
 
-    Scaffold(
-        modifier = Modifier.statusBarsPadding(),
-        topBar = {
-            TopAppBar(title = { Text("Customize & Backup", fontWeight = FontWeight.ExtraBold) })
-        }
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // 1. Theme & Icon Accent Colors
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Theme & Icon Accent Colors", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            AppThemeMode.entries.forEachIndexed { index, mode ->
-                                SegmentedButton(
-                                    selected = settings.themeMode == mode,
-                                    onClick = { viewModel.setThemeMode(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(index, AppThemeMode.entries.size)
-                                ) {
-                                    Text(mode.label, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
+        // 1. APPEARANCE (Theme Mode, Warm Accents, User Text/Card Color Controls, Launcher Icon Switcher)
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Appearance",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                val modes = AppThemeMode.entries
+                SegmentedControl(
+                    options = modes.map { it.label },
+                    selectedIndex = modes.indexOf(settings.themeMode).coerceAtLeast(0),
+                    onSelect = { idx -> viewModel.setThemeMode(modes[idx]) }
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Accent palette",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppAccentColor.entries.forEach { accent ->
+                        val selected = settings.accentColor == accent && settings.customAccentHex == 0L
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { viewModel.setAccentColor(accent) }
+                                .padding(4.dp)
                         ) {
-                            AppAccentColor.entries.forEach { accent ->
-                                val selected = settings.accentColor == accent
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable { viewModel.setAccentColor(accent) }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(accent.primaryHex))
-                                            .then(
-                                                if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                                else Modifier
-                                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(accent.startHex), Color(accent.endHex))
+                                        )
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(accent.label, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                    .then(
+                                        if (selected) Modifier.border(2.5.dp, Color.White, CircleShape)
+                                        else Modifier
+                                    )
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = accent.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = accent.label,
+                                fontSize = 11.sp,
+                                color = tokens.textSecondary
+                            )
                         }
                     }
                 }
-            }
 
-            // 2. Adjustable App Privacy Blur & Amount Masking
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Privacy Blur & Screen Shield", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Mask All Amounts (****)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Switch(checked = settings.isPrivacyMasked, onCheckedChange = { viewModel.togglePrivacyMask() })
-                        }
+                // Granular Text & Surface Color Customization
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Text & glass card colors",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textSecondary
+                    )
+                    if (settings.customAccentHex != 0L ||
+                        settings.customPrimaryTextHex != 0L ||
+                        settings.customSecondaryTextHex != 0L ||
+                        settings.customCardSurfaceHex != 0L
+                    ) {
                         Text(
-                            text = "Adjustable Screen Blur: ${(settings.blurIntensity * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Slider(
-                            value = settings.blurIntensity,
-                            onValueChange = { viewModel.setBlurIntensity(it) }
+                            text = "Reset defaults",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accentStart,
+                            modifier = Modifier.clickable { viewModel.resetCustomColors() }
                         )
                     }
                 }
-            }
+                Spacer(modifier = Modifier.height(8.dp))
+                ColorSwatchPickerRow(
+                    label = "Primary text",
+                    swatches = listOf(
+                        "Default" to 0L,
+                        "Charcoal" to 0xFF1C1917,
+                        "Snow" to 0xFFF8FAFC,
+                        "Espresso" to 0xFF3E2723,
+                        "Navy" to 0xFF0F172A
+                    ),
+                    selectedHex = settings.customPrimaryTextHex,
+                    onSelect = { viewModel.setCustomPrimaryTextHex(it) }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ColorSwatchPickerRow(
+                    label = "Card surface tint",
+                    swatches = listOf(
+                        "Default" to 0L,
+                        "Warm Ivory" to 0xFFFFFDF8,
+                        "Soft Sand" to 0xFFF5EFE6,
+                        "Rose Mist" to 0xFFFFF5F6,
+                        "Midnight" to 0xFF162442
+                    ),
+                    selectedHex = settings.customCardSurfaceHex,
+                    onSelect = { viewModel.setCustomCardSurfaceHex(it) }
+                )
 
-            // 3. App Security: PIN & Biometric Lock
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("App Lock (PIN & Biometric)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                        }
-                        OutlinedTextField(
-                            value = pinInput,
-                            onValueChange = { if (it.length <= 6) pinInput = it },
-                            label = { Text("Set 4-6 Digit PIN (Leave blank to disable)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            shape = RoundedCornerShape(14.dp),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = { viewModel.setPinCode(pinInput) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                // App Launcher Icon Style Switcher (keeps Original Default intact)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "App icon style",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppIconStyle.entries.forEach { style ->
+                        val active = settings.iconStyle == style
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (active) tokens.accentStart else tokens.rowFill)
+                                .border(1.dp, tokens.borderColor, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    viewModel.setIconStyle(style)
+                                    applyLauncherIconStyle(context, style)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Text(if (pinInput.isBlank()) "Disable PIN Lock" else "Save PIN Lock", fontWeight = FontWeight.Bold)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Fingerprint, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Fingerprint / Face Unlock", fontWeight = FontWeight.SemiBold)
-                            }
-                            Switch(
-                                checked = settings.biometricEnabled,
-                                onCheckedChange = { viewModel.setBiometricEnabled(it) }
+                            Text(
+                                text = style.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color.White else tokens.textPrimary
                             )
                         }
                     }
                 }
             }
+        }
 
-            // 4. Add Custom Categories
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Custom Categories (${customCategories.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                        OutlinedTextField(
-                            value = newCatName,
-                            onValueChange = { newCatName = it },
-                            label = { Text("New Category Name") },
-                            shape = RoundedCornerShape(14.dp),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+        // 2. PRIVACY (Clean frosted glass; no muddy blur over numbers)
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Privacy",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hide amounts (••••)",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textPrimary
                         )
-                        OutlinedTextField(
-                            value = newCatSub,
-                            onValueChange = { newCatSub = it },
-                            label = { Text("Subcategories (comma-separated)") },
-                            shape = RoundedCornerShape(14.dp),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                        Text(
+                            text = "Mask balances, entries, and charts across all screens",
+                            fontSize = 12.sp,
+                            color = tokens.textMuted
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(if (newCatIsIncome) "Type: Income Category" else "Type: Expense Category", fontWeight = FontWeight.SemiBold)
-                            Switch(checked = newCatIsIncome, onCheckedChange = { newCatIsIncome = it })
+                    }
+                    Switch(
+                        checked = settings.isPrivacyMasked,
+                        onCheckedChange = { viewModel.togglePrivacyMask() }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hide screen in Recent Apps",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = "Protects financial screens in app switcher & blocks screenshots",
+                            fontSize = 12.sp,
+                            color = tokens.textMuted
+                        )
+                    }
+                    Switch(
+                        checked = settings.secureAppSwitcher,
+                        onCheckedChange = { viewModel.setSecureAppSwitcher(it) }
+                    )
+                }
+            }
+        }
+
+        // 3. APP LOCK (Exact wording preserved per brief)
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.accentStart.copy(alpha = 0.16f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = tokens.accentStart
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "App Lock (PIN & Biometric)",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                GlassField(
+                    label = "Set 4-6 Digit PIN (Leave blank to disable)",
+                    value = pinDraft,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(6)
+                        pinDraft = digits
+                        if (digits.length in 4..6 || digits.isEmpty()) {
+                            viewModel.setPinCode(digits)
                         }
-                        Button(
-                            onClick = {
-                                if (newCatName.isNotBlank()) {
-                                    viewModel.addCustomCategory(newCatName, newCatIsIncome, newCatSub.split(","))
-                                    newCatName = ""
-                                    newCatSub = ""
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                    },
+                    isPassword = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                GlassButton(
+                    text = "Disable PIN Lock",
+                    variant = GlassButtonVariant.GLASS,
+                    onClick = {
+                        pinDraft = ""
+                        viewModel.setPinCode("")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(tokens.rowFill)
+                        .border(1.dp, tokens.borderColor, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Fingerprint / Face Unlock",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = settings.biometricEnabled,
+                        onCheckedChange = { viewModel.setBiometricEnabled(it) }
+                    )
+                }
+            }
+        }
+
+        // 4. CUSTOM CATEGORIES (Supports adding subcategory to existing category OR creating new category)
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Custom categories (${customCategories.size})",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                SegmentedControl(
+                    options = listOf("Expense", "Income"),
+                    selectedIndex = catTypeIndex,
+                    onSelect = { catTypeIndex = it }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                SegmentedControl(
+                    options = listOf("Add to existing", "New category"),
+                    selectedIndex = categoryModeIndex,
+                    onSelect = { categoryModeIndex = it }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                if (categoryModeIndex == 0) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        GlassField(
+                            label = "Existing category",
+                            value = selectedExistingCat,
+                            onValueChange = {},
+                            onClick = { existingCatMenuOpen = true }
+                        )
+                        DropdownMenu(
+                            expanded = existingCatMenuOpen,
+                            onDismissRequest = { existingCatMenuOpen = false }
                         ) {
-                            Text("Save Category", fontWeight = FontWeight.Bold)
+                            existingCatOptions.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text(cat) },
+                                    onClick = {
+                                        selectedExistingCat = cat
+                                        existingCatMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    GlassField(
+                        label = "Category name",
+                        value = newCategoryName,
+                        onValueChange = { newCategoryName = it }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                GlassField(
+                    label = "Subcategories, separated by commas",
+                    value = subcategoriesCsv,
+                    onValueChange = { subcategoriesCsv = it },
+                    placeholder = "e.g., Appliance EMI, Solar Loan"
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                GlassButton(
+                    text = "Save category",
+                    variant = GlassButtonVariant.PRIMARY,
+                    onClick = {
+                        val subs = subcategoriesCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                        if (categoryModeIndex == 0) {
+                            subs.forEach { sub ->
+                                viewModel.addSubcategoryToExistingCategory(selectedExistingCat, isIncomeCat, sub)
+                            }
+                            subcategoriesCsv = ""
+                        } else if (newCategoryName.isNotBlank()) {
+                            viewModel.addCustomCategory(newCategoryName, isIncomeCat, subs)
+                            newCategoryName = ""
+                            subcategoriesCsv = ""
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (customCategories.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        customCategories.forEach { cat ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.rowFill)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${cat.name} (${if (cat.isIncome) "Income" else "Expense"})",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary
+                                    )
+                                    if (cat.subcategoriesCsv.isNotBlank()) {
+                                        Text(
+                                            text = cat.subcategoriesCsv,
+                                            fontSize = 12.sp,
+                                            color = tokens.textMuted
+                                        )
+                                    }
+                                }
+                                GlassIconButton(
+                                    icon = Icons.Rounded.Delete,
+                                    contentDescription = "Delete ${cat.name}",
+                                    tint = Color(0xFFE11D48),
+                                    containerColor = Color.Transparent,
+                                    onClick = { viewModel.deleteCustomCategory(cat) }
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
 
-            // 5. Formatted PDF Statement & Gmail / Cloud Backup
-            item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("PDF Statement & Gmail / Cloud Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                        OutlinedTextField(
-                            value = emailInput,
-                            onValueChange = { emailInput = it },
-                            label = { Text("Your Gmail Address for Backup") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            shape = RoundedCornerShape(14.dp),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = {
-                                viewModel.setBackupEmail(emailInput)
-                                scope.launch {
-                                    val pdfFile = viewModel.generatePdfStatement()
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/pdf"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        if (emailInput.isNotBlank()) putExtra(Intent.EXTRA_EMAIL, arrayOf(emailInput))
-                                        putExtra(Intent.EXTRA_SUBJECT, "MoneyTrack Complete PDF Statement")
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // 5. BACKUP & EXPORT
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Backup & export",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                GlassField(
+                    label = "Gmail address for backups",
+                    value = gmailDraft,
+                    onValueChange = {
+                        gmailDraft = it
+                        viewModel.setBackupEmail(it)
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                GlassButton(
+                    text = "Back up to Gmail / Drive",
+                    icon = Icons.Rounded.CloudUpload,
+                    variant = GlassButtonVariant.PRIMARY,
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                val json = viewModel.getJsonBackupData()
+                                val backupFile = File(context.cacheDir, "MoneyTrack_Backup.json")
+                                backupFile.writeText(json)
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    backupFile
+                                )
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"
+                                    if (gmailDraft.isNotBlank()) {
+                                        putExtra(Intent.EXTRA_EMAIL, arrayOf(gmailDraft))
                                     }
-                                    context.startActivity(Intent.createChooser(intent, "Export / Share PDF"))
+                                    putExtra(Intent.EXTRA_SUBJECT, "MoneyTrack Backup")
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Generate Formatted PDF Report", fontWeight = FontWeight.Bold)
+                                context.startActivity(Intent.createChooser(sendIntent, "Send Backup"))
+                            }
                         }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                        Button(
-                            onClick = {
-                                viewModel.setBackupEmail(emailInput)
-                                scope.launch {
+                Spacer(modifier = Modifier.height(10.dp))
+                GlassButton(
+                    text = "Generate PDF report",
+                    icon = Icons.Rounded.PictureAsPdf,
+                    variant = GlassButtonVariant.GLASS,
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                val file = viewModel.generatePdfStatement()
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file
+                                )
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/pdf"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share MoneyTrack Statement"))
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = "Export file",
+                        icon = Icons.Rounded.Backup,
+                        variant = GlassButtonVariant.GLASS,
+                        onClick = {
+                            scope.launch {
+                                runCatching {
                                     val json = viewModel.getJsonBackupData()
-                                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                    val f = File(dir, "MoneyTrack_Backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.json")
-                                    f.writeText(json)
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-                                    val emailIntent = Intent(Intent.ACTION_SEND).apply {
+                                    val file = File(context.cacheDir, "MoneyTrack_Backup.json")
+                                    file.writeText(json)
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        file
+                                    )
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "application/json"
                                         putExtra(Intent.EXTRA_STREAM, uri)
-                                        if (emailInput.isNotBlank()) putExtra(Intent.EXTRA_EMAIL, arrayOf(emailInput))
-                                        putExtra(Intent.EXTRA_SUBJECT, "MoneyTrack Cloud / Gmail Backup")
-                                        putExtra(Intent.EXTRA_TEXT, "Attached is your full MoneyTrack JSON backup file.")
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(emailIntent, "Send Backup to Gmail / Drive"))
+                                    context.startActivity(Intent.createChooser(shareIntent, "Export Backup File"))
                                 }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Email, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Backup Data to Gmail / Google Drive", fontWeight = FontWeight.Bold)
-                        }
-
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    saveBackupLauncher.launch("MoneyTrack_Backup_${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.json")
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.CloudUpload, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Save File")
                             }
-                            OutlinedButton(
-                                onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Restore, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Restore")
-                            }
-                        }
-                    }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = "Restore",
+                        icon = Icons.Rounded.FileOpen,
+                        variant = GlassButtonVariant.GLASS,
+                        onClick = {
+                            restoreLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-            }
 
-            item { Spacer(modifier = Modifier.height(78.dp)) }
+                Spacer(modifier = Modifier.height(10.dp))
+                GlassButton(
+                    text = "Export CSV ledger",
+                    variant = GlassButtonVariant.GLASS,
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                val csv = viewModel.getCsvExportData()
+                                val file = File(context.cacheDir, "MoneyTrack_Ledger.csv")
+                                file.writeText(csv)
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file
+                                )
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/csv"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Export CSV"))
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // 6. APP UPDATES (GitHub Releases Patch Notification & What's Changing)
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "App updates & patch notes",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Notify when new patch releases",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = "Shows what changed in each update",
+                            fontSize = 12.sp,
+                            color = tokens.textMuted
+                        )
+                    }
+                    Switch(
+                        checked = settings.autoCheckUpdates,
+                        onCheckedChange = { viewModel.setAutoCheckUpdates(it) }
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                GlassButton(
+                    text = "Check for updates",
+                    icon = Icons.Rounded.SystemUpdate,
+                    variant = GlassButtonVariant.GLASS,
+                    onClick = {
+                        val versionName = runCatching {
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+                        }.getOrDefault("1.0")
+                        viewModel.checkForAppUpdates(versionName, manualTrigger = true)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
-// END
+
+@Composable
+private fun ColorSwatchPickerRow(
+    label: String,
+    swatches: List<Pair<String, Long>>,
+    selectedHex: Long,
+    onSelect: (Long) -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    Column {
+        Text(text = label, fontSize = 12.sp, color = tokens.textMuted)
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            swatches.forEach { (name, hex) ->
+                val selected = selectedHex == hex
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) tokens.accentStart.copy(alpha = 0.16f) else tokens.rowFill)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) tokens.accentStart else tokens.borderColor,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelect(hex) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    if (hex == 0L) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = tokens.textSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(Color(hex))
+                                .border(1.dp, Color.Gray.copy(alpha = 0.4f), CircleShape)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = name,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = tokens.textPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun applyLauncherIconStyle(context: Context, style: AppIconStyle) {
+    val pm = context.packageManager
+    val pkg = context.packageName
+
+    // Enable chosen alias (or main activity if DEFAULT)
+    val mainComponent = ComponentName(pkg, "$pkg.MainActivity")
+    pm.setComponentEnabledSetting(
+        mainComponent,
+        if (style == AppIconStyle.DEFAULT) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.DONT_KILL_APP
+    )
+
+    AppIconStyle.entries.forEach { entry ->
+        val suffix = entry.aliasSuffix ?: return@forEach
+        val comp = ComponentName(pkg, "$pkg$suffix")
+        pm.setComponentEnabledSetting(
+            comp,
+            if (entry == style) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP
+        )
+    }
+}
