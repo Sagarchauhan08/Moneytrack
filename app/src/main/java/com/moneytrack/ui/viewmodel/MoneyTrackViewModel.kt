@@ -145,6 +145,7 @@ class MoneyTrackViewModel(
     fun setSecureAppSwitcher(enabled: Boolean) = preferences.setSecureAppSwitcher(enabled)
     fun setUserName(name: String) = preferences.setUserName(name)
     fun setProfilePhotoPath(path: String) = preferences.setProfilePhotoPath(path)
+    fun setAutoCheckUpdates(enabled: Boolean) = preferences.setAutoCheckUpdates(enabled)
 
     fun setPinCode(pin: String) {
         preferences.setPinCode(pin)
@@ -315,7 +316,6 @@ class MoneyTrackViewModel(
             .groupBy { CategoryDefaults.normalizeCategoryName(it.category) }
             .mapValues { (_, list) -> list.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount } }
 
-        // Dynamic high-spend day threshold: 15% of monthly expense or ₹2,000 minimum
         val threshold = (monthlyExpense * BigDecimal("0.15")).max(BigDecimal("2000.00"))
 
         DashboardSummary(
@@ -332,10 +332,6 @@ class MoneyTrackViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardSummary())
 
-    /**
-     * Picks the last-used account that still has a positive balance, falling back
-     * to the highest-balance account so Cash Wallet with ₹0 is never defaulted.
-     */
     fun preferredDefaultAccountId(): Long {
         val accList = accounts.value
         val savedId = settings.value.lastUsedAccountId
@@ -526,7 +522,6 @@ class MoneyTrackViewModel(
     fun observeLoanPayments(loanId: Long): Flow<List<LoanPaymentEntity>> = repository.observeLoanPayments(loanId)
     fun observeCardPayments(cardId: Long): Flow<List<CreditCardPaymentEntity>> = repository.observeCardPayments(cardId)
 
-    // Accounts (Add + Edit + Delete)
     fun addAccount(name: String, type: AccountType, openingBalance: BigDecimal, last4: String) {
         viewModelScope.launch {
             repository.addAccount(name, type, openingBalance, last4)
@@ -548,7 +543,6 @@ class MoneyTrackViewModel(
         }
     }
 
-    // Transactions (Add + Edit + Delete)
     fun saveTransaction(
         existingId: Long? = null, title: String, amount: BigDecimal, type: TransactionType,
         category: String, subcategory: String, paymentMethod: PaymentMethod, accountId: Long,
@@ -588,7 +582,6 @@ class MoneyTrackViewModel(
         }
     }
 
-    // Categories & Direct Subcategory Addition
     fun addCustomCategory(name: String, isIncome: Boolean, subcategories: List<String>) {
         viewModelScope.launch {
             repository.addCustomCategory(CategoryDefaults.normalizeCategoryName(name), isIncome, subcategories)
@@ -596,10 +589,6 @@ class MoneyTrackViewModel(
         }
     }
 
-    /**
-     * Adds one or more new subcategories directly under an existing parent category
-     * without requiring the user to recreate the parent category.
-     */
     fun addSubcategoryToExistingCategory(parentCategory: String, isIncome: Boolean, newSubcategory: String) {
         val cleanSub = newSubcategory.trim()
         if (cleanSub.isBlank()) return
@@ -627,7 +616,6 @@ class MoneyTrackViewModel(
         }
     }
 
-    // Loans & EMIs (Add + Edit + Pay EMI + Delete)
     fun addLoan(
         name: String, lenderName: String, principalAmount: BigDecimal,
         annualInterestRate: BigDecimal, tenureMonths: Int, startDateMillis: Long,
@@ -682,7 +670,6 @@ class MoneyTrackViewModel(
         }
     }
 
-    // Credit Cards (Duplicate protection + Add + Edit + Pay + Delete)
     fun addCreditCard(
         cardName: String,
         bankName: String,
@@ -739,7 +726,6 @@ class MoneyTrackViewModel(
         }
     }
 
-    // Budgets
     fun saveBudget(category: String, limitAmount: BigDecimal, month: Int, year: Int, alertThresholdPercent: Int) {
         viewModelScope.launch {
             repository.saveBudget(category, limitAmount, month, year, alertThresholdPercent)
