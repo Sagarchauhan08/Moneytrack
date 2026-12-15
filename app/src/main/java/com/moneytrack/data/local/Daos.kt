@@ -1,23 +1,23 @@
-package com.moneytrack.data.local
+package com.sagarchauhan.moneytrack.data.local
 
-import androidx.room.Dao
-import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
-import androidx.room.Query
-import androidx.room.Update
+import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface AccountDao {
+interface FinanceDao {
+
+    // ==================== ACCOUNTS ====================
     @Query("SELECT * FROM accounts ORDER BY id ASC")
     fun observeAllAccounts(): Flow<List<AccountEntity>>
 
-    @Query("SELECT * FROM accounts ORDER BY id ASC")
-    suspend fun getAllAccountsOnce(): List<AccountEntity>
-
-    @Query("SELECT * FROM accounts WHERE id = :id")
+    @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     suspend fun getAccountById(id: Long): AccountEntity?
+
+    @Query("SELECT COALESCE(SUM(balance), 0.0) FROM accounts WHERE type IN ('BANK', 'CASH')")
+    fun observeLiquidCash(): Flow<Double>
+
+    @Query("SELECT COALESCE(SUM(balance), 0.0) FROM accounts WHERE type = 'CREDIT_CARD'")
+    fun observeCreditCardLiability(): Flow<Double>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAccount(account: AccountEntity): Long
@@ -28,26 +28,39 @@ interface AccountDao {
     @Delete
     suspend fun deleteAccount(account: AccountEntity)
 
-    @Query("SELECT * FROM account_balance_history WHERE accountId = :accountId ORDER BY recordedAt DESC")
-    fun observeAccountHistory(accountId: Long): Flow<List<AccountBalanceHistoryEntity>>
+    @Query("UPDATE accounts SET balance = balance + :delta WHERE id = :accountId")
+    suspend fun adjustAccountBalance(accountId: Long, delta: Double)
+
+    // ==================== CATEGORIES ====================
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    fun observeAllCategories(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM sub_categories ORDER BY name ASC")
+    fun observeAllSubCategories(): Flow<List<SubCategoryEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAccountHistory(history: AccountBalanceHistoryEntity): Long
+    suspend fun insertCategory(category: CategoryEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertBalanceHistory(history: AccountBalanceHistoryEntity): Long
-}
+    suspend fun insertSubCategory(subCategory: SubCategoryEntity): Long
 
-@Dao
-interface TransactionDao {
-    @Query("SELECT * FROM transactions ORDER BY dateMillis DESC, id DESC")
+    // ==================== TRANSACTIONS ====================
+    @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
     fun observeAllTransactions(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions ORDER BY dateMillis DESC, id DESC")
-    suspend fun getAllTransactionsOnce(): List<TransactionEntity>
+    @Query("""
+        SELECT COALESCE(SUM(amount), 0.0) FROM transactions 
+        WHERE type = 'INCOME' AND isIntermediaryTransfer = 0
+        AND timestamp BETWEEN :startMillis AND :endMillis
+    """)
+    fun observeMonthlyIncome(startMillis: Long, endMillis: Long): Flow<Double>
 
-    @Query("SELECT * FROM transactions WHERE id = :id")
-    suspend fun getTransactionById(id: Long): TransactionEntity?
+    @Query("""
+        SELECT COALESCE(SUM(amount), 0.0) FROM transactions 
+        WHERE type = 'EXPENSE' AND isIntermediaryTransfer = 0
+        AND timestamp BETWEEN :startMillis AND :endMillis
+    """)
+    fun observeMonthlyExpenses(startMillis: Long, endMillis: Long): Flow<Double>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: TransactionEntity): Long
@@ -57,33 +70,67 @@ interface TransactionDao {
 
     @Delete
     suspend fun deleteTransaction(transaction: TransactionEntity)
-}
 
-@Dao
-interface CategoryDao {
-    @Query("SELECT * FROM categories ORDER BY name ASC")
-    fun observeAllCategories(): Flow<List<CategoryEntity>>
+    // Atomic insertion: prevents double-counting on Credit Card bill payments
+    @Transaction
+    suspend fun recordTransactionAtomic(tx: TransactionEntity) {
+        insertTransaction(tx)
+        applyBalanceImpact(tx, reverse = false)
+    }
 
-    @Query("SELECT * FROM categories ORDER BY name ASC")
-    suspend fun getAllCategoriesOnce(): List<CategoryEntity>
+    // Atomic deletion: cleanly reverses account/card balances
+    @Transaction
+    suspend fun deleteTransactionAtomic(tx: TransactionEntity) {
+        applyBalanceImpact(tx, reverse = true)
+        deleteTransaction(tx)
+    }
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertCategory(category: CategoryEntity): Long
+    // Atomic edit: reverses old balance impact and applies updated transaction
+    @Transaction
+    suspend fun updateTransactionAtomic(oldTx: TransactionEntity, newTx: TransactionEntity) {
+        applyBalanceImpact(oldTx, reverse = true)
+        updateTransaction(newTx)
+        applyBalanceImpact(newTx, reverse = false)
+    }
 
-    @Delete
-    suspend fun deleteCategory(category: CategoryEntity)
-}
+    suspend fun applyBalanceImpact(tx: TransactionEntity, reverse: Boolean) {
+        if (tx.isIntermediaryTransfer) return
+        val sign = if (reverse) -1.0 else 1.0
+        val sourceAccount = getAccountById(tx.accountId) ?: return
 
-@Dao
-interface LoanDao {
-    @Query("SELECT * FROM loans ORDER BY isClosed ASC, nextEmiDateMillis ASC")
+        when (tx.type) {
+            TransactionType.INCOME -> {
+                adjustAccountBalance(tx.accountId, +tx.amount * sign)
+            }
+            TransactionType.EXPENSE -> {
+                if (sourceAccount.type == AccountType.CREDIT_CARD) {
+                    // Card swipe increases unpaid card liability
+                    adjustAccountBalance(tx.accountId, +tx.amount * sign)
+                } else {
+                    // Bank/Cash spend reduces liquid cash
+                    adjustAccountBalance(tx.accountId, -tx.amount * sign)
+                }
+            }
+            TransactionType.TRANSFER -> {
+                // Deduct from source Bank/Cash
+                adjustAccountBalance(tx.accountId, -tx.amount * sign)
+                tx.toAccountId?.let { targetId ->
+                    val targetAccount = getAccountById(targetId)
+                    if (targetAccount?.type == AccountType.CREDIT_CARD) {
+                        // Paying Credit Card bill lowers card liability without adding a duplicate Expense
+                        adjustAccountBalance(targetId, -tx.amount * sign)
+                    } else {
+                        // Standard Bank-to-Bank transfer
+                        adjustAccountBalance(targetId, +tx.amount * sign)
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== LOANS & EMIs ====================
+    @Query("SELECT * FROM loans ORDER BY isClosed ASC, nextDueDateMillis ASC")
     fun observeAllLoans(): Flow<List<LoanEntity>>
-
-    @Query("SELECT * FROM loans ORDER BY id ASC")
-    suspend fun getAllLoansOnce(): List<LoanEntity>
-
-    @Query("SELECT * FROM loans WHERE id = :id")
-    suspend fun getLoanById(id: Long): LoanEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLoan(loan: LoanEntity): Long
@@ -93,56 +140,4 @@ interface LoanDao {
 
     @Delete
     suspend fun deleteLoan(loan: LoanEntity)
-
-    @Query("SELECT * FROM loan_payments WHERE loanId = :loanId ORDER BY installmentNumber DESC")
-    fun observeLoanPayments(loanId: Long): Flow<List<LoanPaymentEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertLoanPayment(payment: LoanPaymentEntity): Long
 }
-
-@Dao
-interface CreditCardDao {
-    @Query("SELECT * FROM credit_cards ORDER BY cardName ASC")
-    fun observeAllCreditCards(): Flow<List<CreditCardEntity>>
-
-    @Query("SELECT * FROM credit_cards ORDER BY id ASC")
-    suspend fun getAllCreditCardsOnce(): List<CreditCardEntity>
-
-    @Query("SELECT * FROM credit_cards WHERE id = :id")
-    suspend fun getCreditCardById(id: Long): CreditCardEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertCreditCard(card: CreditCardEntity): Long
-
-    @Update
-    suspend fun updateCreditCard(card: CreditCardEntity)
-
-    @Delete
-    suspend fun deleteCreditCard(card: CreditCardEntity)
-
-    @Query("SELECT * FROM credit_card_payments WHERE creditCardId = :cardId ORDER BY paidDateMillis DESC")
-    fun observeCardPayments(cardId: Long): Flow<List<CreditCardPaymentEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertCardPayment(payment: CreditCardPaymentEntity): Long
-}
-
-@Dao
-interface BudgetDao {
-    @Query("SELECT * FROM budgets WHERE month = :month AND year = :year ORDER BY category ASC")
-    fun observeBudgetsForMonth(month: Int, year: Int): Flow<List<BudgetEntity>>
-
-    @Query("SELECT * FROM budgets ORDER BY year DESC, month DESC")
-    suspend fun getAllBudgetsOnce(): List<BudgetEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertBudget(budget: BudgetEntity): Long
-
-    @Update
-    suspend fun updateBudget(budget: BudgetEntity)
-
-    @Delete
-    suspend fun deleteBudget(budget: BudgetEntity)
-}
-// END
