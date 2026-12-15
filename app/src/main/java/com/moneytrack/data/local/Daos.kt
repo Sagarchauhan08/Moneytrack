@@ -2,7 +2,6 @@ package com.moneytrack.data.local
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
-import java.math.BigDecimal
 
 @Dao
 interface AccountDao {
@@ -23,6 +22,12 @@ interface AccountDao {
 
     @Delete
     suspend fun deleteAccount(account: AccountEntity)
+
+    @Query("SELECT * FROM account_balance_history WHERE accountId = :accountId ORDER BY recordedAt DESC")
+    fun observeAccountHistory(accountId: Long): Flow<List<AccountBalanceHistoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAccountHistory(history: AccountBalanceHistoryEntity): Long
 }
 
 @Dao
@@ -32,6 +37,9 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions ORDER BY dateMillis DESC")
     suspend fun getAllTransactionsOnce(): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
+    suspend fun getTransactionById(id: Long): TransactionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(tx: TransactionEntity): Long
@@ -69,6 +77,9 @@ interface LoanDao {
     @Query("SELECT * FROM loans ORDER BY isClosed ASC, nextEmiDateMillis ASC")
     suspend fun getAllLoansOnce(): List<LoanEntity>
 
+    @Query("SELECT * FROM loans WHERE id = :id LIMIT 1")
+    suspend fun getLoanById(id: Long): LoanEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLoan(loan: LoanEntity): Long
 
@@ -77,6 +88,12 @@ interface LoanDao {
 
     @Delete
     suspend fun deleteLoan(loan: LoanEntity)
+
+    @Query("SELECT * FROM loan_payments WHERE loanId = :loanId ORDER BY paidDateMillis DESC")
+    fun observeLoanPayments(loanId: Long): Flow<List<LoanPaymentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLoanPayment(payment: LoanPaymentEntity): Long
 }
 
 @Dao
@@ -98,12 +115,21 @@ interface CreditCardDao {
 
     @Delete
     suspend fun deleteCreditCard(card: CreditCardEntity)
+
+    @Query("SELECT * FROM credit_card_payments WHERE creditCardId = :cardId ORDER BY paidDateMillis DESC")
+    fun observeCardPayments(cardId: Long): Flow<List<CreditCardPaymentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCardPayment(payment: CreditCardPaymentEntity): Long
 }
 
 @Dao
 interface BudgetDao {
     @Query("SELECT * FROM budgets ORDER BY year DESC, month DESC")
     fun observeAllBudgets(): Flow<List<BudgetEntity>>
+
+    @Query("SELECT * FROM budgets WHERE month = :month AND year = :year ORDER BY category ASC")
+    fun observeBudgetsForMonth(month: Int, year: Int): Flow<List<BudgetEntity>>
 
     @Query("SELECT * FROM budgets ORDER BY year DESC, month DESC")
     suspend fun getAllBudgetsOnce(): List<BudgetEntity>
