@@ -1,7 +1,13 @@
 package com.moneytrack.data.local
 
 import android.content.Context
-import androidx.room.*
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import java.math.BigDecimal
 
 class MoneyTrackConverters {
@@ -70,6 +76,55 @@ abstract class MoneyTrackDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: MoneyTrackDatabase? = null
 
+        /**
+         * Preserves existing tables and rows when upgrading from schema v6 to v7.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `account_balance_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `accountId` INTEGER NOT NULL,
+                        `balanceBefore` TEXT NOT NULL,
+                        `balanceAfter` TEXT NOT NULL,
+                        `changeAmount` TEXT NOT NULL,
+                        `reason` TEXT NOT NULL,
+                        `recordedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `loan_payments` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `loanId` INTEGER NOT NULL,
+                        `installmentNumber` INTEGER NOT NULL,
+                        `emiPaid` TEXT NOT NULL,
+                        `principalComponent` TEXT NOT NULL,
+                        `interestComponent` TEXT NOT NULL,
+                        `remainingPrincipalAfter` TEXT NOT NULL,
+                        `paidDateMillis` INTEGER NOT NULL,
+                        `linkedAccountId` INTEGER,
+                        `notes` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `credit_card_payments` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `creditCardId` INTEGER NOT NULL,
+                        `fromAccountId` INTEGER,
+                        `amountPaid` TEXT NOT NULL,
+                        `paidDateMillis` INTEGER NOT NULL,
+                        `notes` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): MoneyTrackDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -77,7 +132,7 @@ abstract class MoneyTrackDatabase : RoomDatabase() {
                     MoneyTrackDatabase::class.java,
                     "moneytrack_db"
                 )
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_6_7)
                     .build()
                 INSTANCE = instance
                 instance
