@@ -1,4 +1,4 @@
-package com.sagarchauhan.moneytrack.ui.theme
+package com.moneytrack.ui.theme
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
