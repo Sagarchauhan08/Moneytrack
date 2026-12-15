@@ -25,8 +25,6 @@ data class AccountEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val type: AccountType,
-    // BANK/CASH: positive = available money
-    // CREDIT_CARD: positive = unpaid bill/liability owed
     val balance: Double = 0.0,
     val creditLimit: Double = 0.0,
     val billingDay: Int = 1,
@@ -57,7 +55,7 @@ data class TransactionEntity(
     val amount: Double,
     val type: TransactionType,
     val accountId: Long,
-    val toAccountId: Long? = null, // Populated for Credit Card bill payments & self-transfers
+    val toAccountId: Long? = null,
     val categoryId: Long? = null,
     val subCategoryId: Long? = null,
     val note: String = "",
