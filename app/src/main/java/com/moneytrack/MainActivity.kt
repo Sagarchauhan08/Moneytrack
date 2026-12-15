@@ -1,8 +1,6 @@
 package com.moneytrack
 
-import android.content.Intent
 import android.hardware.biometrics.BiometricPrompt
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -10,7 +8,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -46,6 +43,7 @@ import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -53,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +79,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.moneytrack.data.update.AppReleaseInfo
+import com.moneytrack.data.update.AppUpdateChecker
 import com.moneytrack.ui.components.GlassBackground
 import com.moneytrack.ui.components.GlassButton
 import com.moneytrack.ui.components.GlassButtonVariant
@@ -131,8 +131,8 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(settings.autoCheckUpdates) {
                 if (settings.autoCheckUpdates) {
                     val versionName = runCatching {
-                        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
-                    }.getOrDefault("1.0")
+                        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1"
+                    }.getOrDefault("1.0.1")
                     vm.checkForAppUpdates(versionName, manualTrigger = false)
                 }
             }
@@ -226,7 +226,6 @@ private fun GlassAppLockScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Centered Accent Glass Logo Tile
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -259,7 +258,6 @@ private fun GlassAppLockScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // PIN Dots equal to expected PIN length
             Row(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
@@ -288,7 +286,6 @@ private fun GlassAppLockScreen(
 
             Spacer(modifier = Modifier.height(26.dp))
 
-            // 3x4 Glass Keypad (72 px keys)
             val rows = listOf(
                 listOf("1", "2", "3"),
                 listOf("4", "5", "6"),
@@ -369,10 +366,16 @@ private fun MainAppScaffold(
 ) {
     val tokens = LocalGlassTokens.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+
+    // In-app update download state
+    var isDownloadingUpdate by remember(availableUpdate) { mutableStateOf(false) }
+    var downloadProgress by remember(availableUpdate) { mutableFloatStateOf(0f) }
+    var updateError by remember(availableUpdate) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let {
@@ -530,9 +533,13 @@ private fun MainAppScaffold(
                 }
             }
 
-            // In-App GitHub Release Update & Patch Notes Sheet
+            // In-App GitHub Release Update & Installer Sheet (Stays Inside App)
             if (availableUpdate != null) {
-                GlassSheet(onDismiss = { onDismissUpdate(false) }) {
+                GlassSheet(
+                    onDismiss = {
+                        if (!isDownloadingUpdate) onDismissUpdate(false)
+                    }
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -579,23 +586,67 @@ private fun MainAppScaffold(
                         )
                     }
 
+                    if (isDownloadingUpdate) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val pctText = "${(downloadProgress * 100).roundToInt()}%"
+                        Text(
+                            text = "Downloading update inside MoneyTrack... $pctText",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { downloadProgress },
+                            color = tokens.accentStart,
+                            trackColor = tokens.rowFill,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    }
+
+                    if (updateError != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = updateError!!,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFE11D48)
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GlassButton(
                             text = "Later",
                             variant = GlassButtonVariant.GLASS,
+                            enabled = !isDownloadingUpdate,
                             onClick = { onDismissUpdate(true) },
                             modifier = Modifier.weight(1f)
                         )
                         GlassButton(
-                            text = "Download Update",
+                            text = if (isDownloadingUpdate) "Downloading..." else "Download & Install",
                             variant = GlassButtonVariant.PRIMARY,
+                            enabled = !isDownloadingUpdate,
                             onClick = {
-                                val targetUrl = availableUpdate.apkDownloadUrl.ifBlank { availableUpdate.htmlUrl }
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                                isDownloadingUpdate = true
+                                updateError = null
+                                downloadProgress = 0f
+                                scope.launch {
+                                    val result = AppUpdateChecker.downloadAndInstallApk(
+                                        context = context,
+                                        release = availableUpdate,
+                                        onProgress = { pct -> downloadProgress = pct }
+                                    )
+                                    isDownloadingUpdate = false
+                                    result.onSuccess {
+                                        onDismissUpdate(false)
+                                    }.onFailure { err ->
+                                        updateError = err.message ?: "Failed to download update."
+                                    }
                                 }
-                                onDismissUpdate(false)
                             },
                             modifier = Modifier.weight(1.4f)
                         )
