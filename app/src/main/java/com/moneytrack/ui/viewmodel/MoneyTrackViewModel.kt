@@ -71,7 +71,6 @@ class MoneyTrackViewModel(application: Application) : AndroidViewModel(applicati
         initialValue = DashboardMetrics()
     )
 
-    // ==================== ACCOUNT ACTIONS ====================
     fun addAccount(account: AccountEntity) {
         viewModelScope.launch { dao.insertAccount(account) }
     }
@@ -84,10 +83,21 @@ class MoneyTrackViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch { dao.deleteAccount(account) }
     }
 
-    // ==================== CATEGORY ACTIONS ====================
-    fun addCategory(name: String, type: TransactionType, iconName: String = "category", colorHex: String = "#C87D4B") {
+    fun addCategory(
+        name: String,
+        type: TransactionType,
+        iconName: String = "category",
+        colorHex: String = "#C87D4B"
+    ) {
         viewModelScope.launch {
-            dao.insertCategory(CategoryEntity(name = name, type = type, iconName = iconName, colorHex = colorHex))
+            dao.insertCategory(
+                CategoryEntity(
+                    name = name,
+                    type = type,
+                    iconName = iconName,
+                    colorHex = colorHex
+                )
+            )
         }
     }
 
@@ -97,7 +107,6 @@ class MoneyTrackViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // ==================== TRANSACTION & CREDIT CARD ACTIONS ====================
     fun addTransaction(tx: TransactionEntity) {
         viewModelScope.launch {
             dao.recordTransactionAtomic(tx)
@@ -137,7 +146,6 @@ class MoneyTrackViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // ==================== LOAN & EMI ACTIONS ====================
     fun addLoan(loan: LoanEntity) {
         viewModelScope.launch { dao.insertLoan(loan) }
     }
