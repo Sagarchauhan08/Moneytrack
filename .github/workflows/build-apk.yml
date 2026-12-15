@@ -23,10 +23,19 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Decode Signing Keystore
+        run: |
+          echo "${{ secrets.SIGNING_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/moneytrack-signing.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/moneytrack-signing.jks" >> $GITHUB_ENV
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: gradle assembleDebug --no-daemon
 
       - name: Upload Debug APK
