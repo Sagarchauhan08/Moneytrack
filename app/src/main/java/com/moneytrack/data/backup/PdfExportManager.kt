@@ -58,7 +58,6 @@ class PdfExportManager(
             .fold(BigDecimal.ZERO) { a, l -> a + l.remainingPrincipal }
         val totalCardDue = cards.fold(BigDecimal.ZERO) { a, c -> a + c.outstandingAmount }
 
-        // A4 portrait: 595 x 842 pt, margins 32 pt top/bottom and 40 pt sides
         val pageWidth = 595
         val pageHeight = 842
         val marginX = 40f
@@ -124,7 +123,7 @@ class PdfExportManager(
         var canvas = currentPage.canvas
         var y = marginTop
 
-        fun startNextPage(): Unit {
+        fun startNextPage() {
             currentPage = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pages.size + 1).create())
             pages.add(currentPage)
             canvas = currentPage.canvas
@@ -138,7 +137,6 @@ class PdfExportManager(
             }
         }
 
-        // HEADER BLOCK (#16164A -> #0F2A4A -> #BE1E45)
         val headerHeight = 76f
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
@@ -157,7 +155,6 @@ class PdfExportManager(
         }
         canvas.drawRoundRect(RectF(marginX, y, pageWidth - marginX, y + headerHeight), 14f, 14f, headerPaint)
 
-        // White logo tile with coral trend-line
         val tileRect = RectF(marginX + 14f, y + 16f, marginX + 56f, y + 58f)
         val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         canvas.drawRoundRect(tileRect, 10f, 10f, whitePaint)
@@ -181,7 +178,6 @@ class PdfExportManager(
         canvas.drawText(periodLine, marginX + 68f, y + 53f, headerSubPaint)
         y += headerHeight + 18f
 
-        // SECTION 1: FINANCIAL SUMMARY (3x2 tiles + optional 7th loan principal tile)
         canvas.drawText("1. Financial summary", marginX, y, sectionTitlePaint)
         y += 10f
 
@@ -214,7 +210,6 @@ class PdfExportManager(
         }
         y += 8f
 
-        // SECTION 2: ACCOUNTS & WALLETS (n)
         ensureSpace(56f)
         canvas.drawText("2. Accounts & wallets (${accounts.size})", marginX, y, sectionTitlePaint)
         y += 10f
@@ -224,10 +219,8 @@ class PdfExportManager(
             y += 24f
         } else {
             val col1W = contentWidth * 0.45f
-            val col2W = contentWidth * 0.30f
             val rowH = 22f
 
-            // Header row
             canvas.drawRect(marginX, y, marginX + contentWidth, y + rowH, tableHeaderBgPaint)
             canvas.drawRect(marginX, y, marginX + contentWidth, y + rowH, borderPaint)
             canvas.drawText("Account", marginX + 8f, y + 15f, boldTextPaint)
@@ -252,7 +245,6 @@ class PdfExportManager(
                 y += rowH
             }
 
-            // Total row
             ensureSpace(rowH)
             canvas.drawRect(marginX, y, marginX + contentWidth, y + rowH, tableHeaderBgPaint)
             canvas.drawRect(marginX, y, marginX + contentWidth, y + rowH, borderPaint)
@@ -262,7 +254,6 @@ class PdfExportManager(
             y += rowH + 14f
         }
 
-        // SECTION 3: SPENDING BY CATEGORY (Donut on left + Table Category 50% | Amount 30% | Share 20% on right)
         ensureSpace(140f)
         canvas.drawText("3. Spending by category", marginX, y, sectionTitlePaint)
         y += 10f
@@ -286,7 +277,6 @@ class PdfExportManager(
                 Color.parseColor("#64748B")
             )
 
-            // Draw Donut Chart on left (110 pt diameter)
             val donutSize = 104f
             val donutLeft = marginX + 6f
             val donutTop = y + 8f
@@ -304,7 +294,6 @@ class PdfExportManager(
                 startAngle += sweep
             }
 
-            // Right-side Table: Category 50% | Amount 30% | Share 20%
             val tableLeft = marginX + 128f
             val tableW = contentWidth - 128f
             val c1 = tableW * 0.50f
@@ -334,7 +323,6 @@ class PdfExportManager(
                 ty += rowH
             }
 
-            // Total row
             canvas.drawRect(tableLeft, ty, tableLeft + tableW, ty + rowH, tableHeaderBgPaint)
             canvas.drawRect(tableLeft, ty, tableLeft + tableW, ty + rowH, borderPaint)
             canvas.drawText("Total spending", tableLeft + 6f, ty + 14f, boldTextPaint)
@@ -347,12 +335,9 @@ class PdfExportManager(
             y = maxOf(donutTop + donutSize + 10f, ty + 14f)
         }
 
-        // SECTION 4: TRANSACTIONS (n)
-        // Columns: Date & time 18% | Title 14% | Category 30% | Account 16% | Amount 22%
         val colDateW = contentWidth * 0.18f
         val colTitleW = contentWidth * 0.14f
         val colCatW = contentWidth * 0.30f
-        val colAccW = contentWidth * 0.16f
         val txHeaderH = 22f
         val txRowH = 28f
 
@@ -397,11 +382,10 @@ class PdfExportManager(
                 canvas.drawText(subText.take(24), marginX + colDateW + colTitleW + 5f, y + 23f, secondaryTextPaint)
 
                 val accName = when {
-    tx.isCardBillSettlement -> "${accountsMap[tx.accountId]?.name ?: "Bank"} → ${cardsMap[tx.creditCardId]?.cardName ?: "Card"}"
-    tx.creditCardId != null -> cardsMap[tx.creditCardId]?.cardName ?: "Credit Card"
-    else -> accountsMap[tx.accountId]?.name ?: "Account"
-}
-
+                    tx.isCardBillSettlement -> "${accountsMap[tx.accountId]?.name ?: "Bank"} -> ${cardsMap[tx.creditCardId]?.cardName ?: "Card"}"
+                    tx.creditCardId != null -> cardsMap[tx.creditCardId]?.cardName ?: "Credit Card"
+                    else -> accountsMap[tx.accountId]?.name ?: "Account"
+                }
                 canvas.drawText(accName.take(13), marginX + colDateW + colTitleW + colCatW + 5f, y + 12f, primaryTextPaint)
                 canvas.drawText(tx.paymentMethod.label.take(13), marginX + colDateW + colTitleW + colCatW + 5f, y + 23f, secondaryTextPaint)
 
@@ -423,7 +407,6 @@ class PdfExportManager(
                 y += txRowH
             }
 
-            // Final "Net for period" row on the last page
             ensureSpace(txHeaderH)
             canvas.drawRect(marginX, y, marginX + contentWidth, y + txHeaderH, tableHeaderBgPaint)
             canvas.drawRect(marginX, y, marginX + contentWidth, y + txHeaderH, borderPaint)
@@ -437,7 +420,6 @@ class PdfExportManager(
             y += txHeaderH
         }
 
-        // FOOTER ON EVERY PAGE: "Generated by Money Track · Amounts in INR (₹)" + "Page X of Y"
         val totalPages = pages.size
         pages.forEachIndexed { idx, pg ->
             val pgCanvas = pg.canvas
