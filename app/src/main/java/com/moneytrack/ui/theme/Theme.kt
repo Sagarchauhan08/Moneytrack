@@ -13,6 +13,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -20,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.moneytrack.data.preferences.AppAccentColor
 import com.moneytrack.data.preferences.AppThemeMode
 import com.moneytrack.data.preferences.UserSettingsState
 
@@ -45,7 +45,7 @@ data class GlassTokens(
     val orbPrimary: Color,
     val orbSecondary: Color,
     val orbTertiary: Color,
-    // Frosted glass panel surfaces (crisp translucency, never muddy blur)
+    // Frosted glass panel surfaces
     val cardFill: Color,
     val rowFill: Color,
     val sheetFill: Color,
@@ -53,7 +53,7 @@ data class GlassTokens(
     val borderColor: Color,
     val topHighlight: Color,
     val shadowColor: Color,
-    // Text hierarchy (customizable by user)
+    // Text hierarchy
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
@@ -107,8 +107,16 @@ fun buildGlassTokens(
     val customTextPrimary = if (settings.customPrimaryTextHex != 0L) Color(settings.customPrimaryTextHex) else null
     val customTextSecondary = if (settings.customSecondaryTextHex != 0L) Color(settings.customSecondaryTextHex) else null
 
+    // If the user explicitly chose a light card surface while in Dark mode (or vice versa),
+    // ensure card surfaces have enough alpha so the chosen tint actually shows clearly.
+    val cardIsLight = customCard?.let { it.luminance() > 0.5f } ?: !isDark
+
     return if (!isDark) {
-        // Warm Editorial Luxury Light Glass (Alabaster / Champagne Ivory)
+        val resolvedTextPrimary = customTextPrimary
+            ?: if (customCard != null && !cardIsLight) Color(0xFFF8FAFC) else Color(0xFF1C1917)
+        val resolvedTextSecondary = customTextSecondary
+            ?: if (customCard != null && !cardIsLight) Color(0xFFE2E8F0) else Color(0xFF57534E)
+
         GlassTokens(
             isDark = false,
             useOpaqueFallback = lowPower,
@@ -118,17 +126,17 @@ fun buildGlassTokens(
             orbPrimary = accentStart.copy(alpha = 0.16f),
             orbSecondary = Color(0xFFE7C79E).copy(alpha = 0.24f),
             orbTertiary = Color(0xFFD5E2DC).copy(alpha = 0.26f),
-            cardFill = customCard?.copy(alpha = if (lowPower) 0.96f else 0.78f)
-                ?: Color(0xFFFFFDF9).copy(alpha = if (lowPower) 0.96f else 0.78f),
-            rowFill = customCard?.copy(alpha = 0.65f) ?: Color(0xFFFFFCF7).copy(alpha = 0.68f),
+            cardFill = customCard?.copy(alpha = if (lowPower) 0.96f else 0.88f)
+                ?: Color(0xFFFFFDF9).copy(alpha = if (lowPower) 0.96f else 0.82f),
+            rowFill = customCard?.copy(alpha = 0.78f) ?: Color(0xFFFFFCF7).copy(alpha = 0.72f),
             sheetFill = customCard?.copy(alpha = 0.98f) ?: Color(0xFFFCF9F4).copy(alpha = 0.97f),
             tabBarFill = customCard?.copy(alpha = 0.94f) ?: Color(0xFFFFFDF9).copy(alpha = 0.92f),
             borderColor = Color(0xFFE2D8C8).copy(alpha = 0.90f),
             topHighlight = Color.White.copy(alpha = 0.90f),
             shadowColor = Color(0xFF4A3F32).copy(alpha = 0.08f),
-            textPrimary = customTextPrimary ?: Color(0xFF1C1917),
-            textSecondary = customTextSecondary ?: Color(0xFF57534E),
-            textMuted = customTextSecondary?.copy(alpha = 0.75f) ?: Color(0xFF78716C),
+            textPrimary = resolvedTextPrimary,
+            textSecondary = resolvedTextSecondary,
+            textMuted = resolvedTextSecondary.copy(alpha = 0.75f),
             accentStart = accentStart,
             accentEnd = accentEnd,
             heroStart = accentStart.copy(alpha = 0.92f),
@@ -142,7 +150,11 @@ fun buildGlassTokens(
             tileCardDueBg = Color.White.copy(alpha = 0.20f)
         )
     } else {
-        // Deep Midnight Glass
+        val resolvedTextPrimary = customTextPrimary
+            ?: if (customCard != null && cardIsLight) Color(0xFF1C1917) else Color(0xFFF8FAFC)
+        val resolvedTextSecondary = customTextSecondary
+            ?: if (customCard != null && cardIsLight) Color(0xFF44403C) else Color.White.copy(alpha = 0.82f)
+
         GlassTokens(
             isDark = true,
             useOpaqueFallback = lowPower,
@@ -152,18 +164,19 @@ fun buildGlassTokens(
             orbPrimary = accentStart.copy(alpha = 0.34f),
             orbSecondary = Color(0xFF3B82F6).copy(alpha = 0.30f),
             orbTertiary = Color(0xFF8B5CF6).copy(alpha = 0.30f),
-            cardFill = customCard?.copy(alpha = if (lowPower) 0.90f else 0.14f)
-                ?: if (lowPower) Color(0xFF1E2A4A).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.12f),
-            rowFill = customCard?.copy(alpha = 0.75f)
-                ?: if (lowPower) Color(0xFF1A2542).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.08f),
+            cardFill = customCard?.copy(alpha = if (lowPower) 0.94f else 0.84f)
+                ?: if (lowPower) Color(0xFF1E2A4A).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.14f),
+            rowFill = customCard?.copy(alpha = 0.72f)
+                ?: if (lowPower) Color(0xFF1A2542).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.09f),
             sheetFill = customCard?.copy(alpha = 0.96f) ?: Color(0xFF13203C).copy(alpha = 0.96f),
             tabBarFill = customCard?.copy(alpha = 0.92f) ?: Color(0xFF162442).copy(alpha = 0.92f),
-            borderColor = Color.White.copy(alpha = 0.24f),
+            borderColor = if (customCard != null && cardIsLight) Color(0xFFD6CEC2).copy(alpha = 0.85f)
+                else Color.White.copy(alpha = 0.24f),
             topHighlight = Color.White.copy(alpha = 0.30f),
             shadowColor = Color.Black.copy(alpha = 0.22f),
-            textPrimary = customTextPrimary ?: Color(0xFFF8FAFC),
-            textSecondary = customTextSecondary ?: Color.White.copy(alpha = 0.80f),
-            textMuted = customTextSecondary?.copy(alpha = 0.65f) ?: Color.White.copy(alpha = 0.62f),
+            textPrimary = resolvedTextPrimary,
+            textSecondary = resolvedTextSecondary,
+            textMuted = resolvedTextSecondary.copy(alpha = 0.70f),
             accentStart = accentStart,
             accentEnd = accentEnd,
             heroStart = accentStart.copy(alpha = 0.74f),
