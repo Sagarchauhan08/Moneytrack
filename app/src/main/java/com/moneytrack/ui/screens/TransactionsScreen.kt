@@ -4,21 +4,17 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -43,7 +39,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,10 +64,10 @@ import com.moneytrack.data.local.TransactionType
 import com.moneytrack.domain.model.CategoryDefaults
 import com.moneytrack.ui.components.GlassButton
 import com.moneytrack.ui.components.GlassButtonVariant
-import com.moneytrack.ui.components.GlassCard
 import com.moneytrack.ui.components.GlassField
 import com.moneytrack.ui.components.GlassIconButton
 import com.moneytrack.ui.components.GlassSheet
+import com.moneytrack.ui.components.ProfileHeaderBadge
 import com.moneytrack.ui.components.SegmentedControl
 import com.moneytrack.ui.theme.LocalGlassTokens
 import com.moneytrack.ui.viewmodel.MoneyTrackViewModel
@@ -99,6 +94,7 @@ fun TransactionsScreen(viewModel: MoneyTrackViewModel) {
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var deleteCandidate by remember { mutableStateOf<TransactionEntity?>(null) }
     var showAccountFilterMenu by remember { mutableStateOf(false) }
+    var showProfileSheet by remember { mutableStateOf(false) }
 
     val mask = settings.isPrivacyMasked
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
@@ -135,16 +131,23 @@ fun TransactionsScreen(viewModel: MoneyTrackViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Ledger",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
+                ProfileHeaderBadge(
+                    userName = settings.userName,
+                    photoPath = settings.profilePhotoPath,
+                    onClick = { showProfileSheet = true }
                 )
-                if (searchQuery.isNotEmpty() || selectedType != null || selectedAccountFilter != null || selectedCategoryFilter != null) {
-                    TextButton(onClick = { viewModel.clearTransactionFilters() }) {
-                        Text("Clear filters", color = tokens.accentStart, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (searchQuery.isNotEmpty() || selectedType != null || selectedAccountFilter != null || selectedCategoryFilter != null) {
+                        TextButton(onClick = { viewModel.clearTransactionFilters() }) {
+                            Text("Clear", color = tokens.accentStart, fontWeight = FontWeight.SemiBold)
+                        }
                     }
+                    Text(
+                        text = "Ledger",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.textPrimary
+                    )
                 }
             }
 
@@ -363,6 +366,19 @@ fun TransactionsScreen(viewModel: MoneyTrackViewModel) {
             dismissButton = {
                 TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showProfileSheet) {
+        ProfileEditorSheet(
+            currentName = settings.userName,
+            currentPhotoPath = settings.profilePhotoPath,
+            onSave = { newName, newPhotoPath ->
+                viewModel.setUserName(newName)
+                viewModel.setProfilePhotoPath(newPhotoPath)
+                showProfileSheet = false
+            },
+            onDismiss = { showProfileSheet = false }
         )
     }
 }
