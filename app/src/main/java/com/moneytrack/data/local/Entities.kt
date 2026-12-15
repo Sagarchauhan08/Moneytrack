@@ -4,11 +4,11 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.math.BigDecimal
 
-enum class AccountType {
-    CASH,
-    BANK,
-    UPI,
-    OTHER
+enum class AccountType(val label: String) {
+    CASH("Cash"),
+    BANK("Bank Account"),
+    UPI("UPI Wallet"),
+    OTHER("Other")
 }
 
 enum class TransactionType {
@@ -52,7 +52,7 @@ data class AccountBalanceHistoryEntity(
     val accountId: Long,
     val balanceBefore: BigDecimal = BigDecimal.ZERO,
     val balanceAfter: BigDecimal = BigDecimal.ZERO,
-    val delta: BigDecimal = BigDecimal.ZERO,
+    val changeAmount: BigDecimal = BigDecimal.ZERO,
     val reason: String = "",
     val recordedAt: Long = System.currentTimeMillis()
 )
@@ -111,6 +111,7 @@ data class LoanPaymentEntity(
     val emiPaid: BigDecimal = BigDecimal.ZERO,
     val principalComponent: BigDecimal = BigDecimal.ZERO,
     val interestComponent: BigDecimal = BigDecimal.ZERO,
+    val remainingPrincipalAfter: BigDecimal = BigDecimal.ZERO,
     val paidDateMillis: Long = System.currentTimeMillis(),
     val linkedAccountId: Long? = null,
     val notes: String = ""
