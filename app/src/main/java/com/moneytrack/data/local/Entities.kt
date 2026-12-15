@@ -22,6 +22,7 @@ enum class PaymentMethod(val label: String) {
     UPI("UPI"),
     DEBIT_CARD("Debit Card"),
     CREDIT_CARD("Credit Card"),
+    NET_BANKING("Net Banking"),
     BANK_TRANSFER("Bank Transfer"),
     OTHER("Other")
 }
@@ -43,6 +44,17 @@ data class AccountEntity(
     val currentBalance: BigDecimal = BigDecimal.ZERO,
     val accountNumberLast4: String = "",
     val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "account_balance_history")
+data class AccountBalanceHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    val balanceBefore: BigDecimal = BigDecimal.ZERO,
+    val balanceAfter: BigDecimal = BigDecimal.ZERO,
+    val delta: BigDecimal = BigDecimal.ZERO,
+    val reason: String = "",
+    val recordedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "transactions")
@@ -69,7 +81,8 @@ data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val isIncome: Boolean = false,
-    val subcategoriesCsv: String = ""
+    val subcategoriesCsv: String = "",
+    val isCustom: Boolean = false
 )
 
 @Entity(tableName = "loans")
@@ -90,6 +103,19 @@ data class LoanEntity(
     val isClosed: Boolean = false
 )
 
+@Entity(tableName = "loan_payments")
+data class LoanPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val loanId: Long,
+    val installmentNumber: Int = 1,
+    val emiPaid: BigDecimal = BigDecimal.ZERO,
+    val principalComponent: BigDecimal = BigDecimal.ZERO,
+    val interestComponent: BigDecimal = BigDecimal.ZERO,
+    val paidDateMillis: Long = System.currentTimeMillis(),
+    val linkedAccountId: Long? = null,
+    val notes: String = ""
+)
+
 @Entity(tableName = "credit_cards")
 data class CreditCardEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -101,6 +127,19 @@ data class CreditCardEntity(
     val billingCycleStartDay: Int = 1,
     val statementDay: Int = 20,
     val paymentDueDay: Int = 5
+) {
+    val availableCredit: BigDecimal
+        get() = (creditLimit - outstandingAmount).max(BigDecimal.ZERO)
+}
+
+@Entity(tableName = "credit_card_payments")
+data class CreditCardPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val creditCardId: Long,
+    val fromAccountId: Long? = null,
+    val amountPaid: BigDecimal = BigDecimal.ZERO,
+    val paidDateMillis: Long = System.currentTimeMillis(),
+    val notes: String = ""
 )
 
 @Entity(tableName = "budgets")
