@@ -31,6 +31,7 @@ class PdfExportManager(
         val allTxs = database.transactionDao().getAllTransactionsOnce()
         val loans = database.loanDao().getAllLoansOnce()
         val cards = database.creditCardDao().getAllCreditCardsOnce()
+        val cardsMap = cards.associateBy { it.id }
 
         val today = LocalDate.now()
         val periodStart = today.withDayOfMonth(1)
