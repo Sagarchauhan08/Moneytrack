@@ -1,4 +1,4 @@
-package com.sagarchauhan.moneytrack
+package com.moneytrack
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -21,15 +21,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.sagarchauhan.moneytrack.ui.components.FloatingGlassNavBar
-import com.sagarchauhan.moneytrack.ui.components.GlassScreenTransition
-import com.sagarchauhan.moneytrack.ui.components.NavTabItem
-import com.sagarchauhan.moneytrack.ui.screens.BackupAndSettingsScreen
-import com.sagarchauhan.moneytrack.ui.screens.HomeScreen
-import com.sagarchauhan.moneytrack.ui.screens.LoansScreen
-import com.sagarchauhan.moneytrack.ui.screens.ReportsScreen
-import com.sagarchauhan.moneytrack.ui.screens.TransactionsScreen
-import com.sagarchauhan.moneytrack.ui.viewmodel.MoneyTrackViewModel
+import com.moneytrack.ui.components.FloatingGlassNavBar
+import com.moneytrack.ui.components.GlassScreenTransition
+import com.moneytrack.ui.components.NavTabItem
+import com.moneytrack.ui.screens.BackupAndSettingsScreen
+import com.moneytrack.ui.screens.HomeScreen
+import com.moneytrack.ui.screens.LoansScreen
+import com.moneytrack.ui.screens.ReportsScreen
+import com.moneytrack.ui.screens.TransactionsScreen
+import com.moneytrack.ui.viewmodel.MoneyTrackViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
