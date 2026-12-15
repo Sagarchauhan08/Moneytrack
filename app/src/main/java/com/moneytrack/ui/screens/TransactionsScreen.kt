@@ -102,6 +102,7 @@ fun TransactionsScreen(viewModel: MoneyTrackViewModel) {
 
     val mask = settings.isPrivacyMasked
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
+    val cardMap = remember(creditCards) { creditCards.associateBy { it.id } }
 
     // Group entries by date heading ("Wed, 09 Dec 2026")
     val groupedByDate = remember(transactions) {
@@ -265,9 +266,23 @@ fun TransactionsScreen(viewModel: MoneyTrackViewModel) {
                     }
 
                     items(dayList, key = { it.id }) { tx ->
+                        val resolvedSourceName = when {
+                            tx.isCardBillSettlement -> {
+                                val bankName = accountMap[tx.accountId]?.name ?: "Bank"
+                                val cardName = cardMap[tx.creditCardId]?.cardName ?: "Card"
+                                "$bankName → $cardName"
+                            }
+                            tx.creditCardId != null -> {
+                                cardMap[tx.creditCardId]?.cardName ?: "Credit Card"
+                            }
+                            else -> {
+                                accountMap[tx.accountId]?.name ?: "Account"
+                            }
+                        }
+
                         CalendarEntryRowCard(
                             tx = tx,
-                            accountName = accountMap[tx.accountId]?.name ?: "Account",
+                            accountName = resolvedSourceName,
                             isMasked = mask,
                             onEdit = {
                                 editingTransaction = tx
