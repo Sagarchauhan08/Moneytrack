@@ -1,4 +1,4 @@
-package com.sagarchauhan.moneytrack.ui.components
+package com.moneytrack.ui.components
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateDpAsState
@@ -28,7 +28,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sagarchauhan.moneytrack.ui.theme.GlassMotion
+import com.moneytrack.ui.theme.GlassMotion
 
 data class NavTabItem(
     val label: String,
@@ -85,7 +85,6 @@ fun FloatingGlassNavBar(
             label = "glassPillOffset"
         )
 
-        // Sliding Glass Pill
         Box(
             modifier = Modifier
                 .offset(x = indicatorOffset)
