@@ -15,14 +15,14 @@ enum class AppThemeMode(val label: String) {
 
 enum class AppAccentColor(
     val label: String,
-    val startHex: String,
-    val endHex: String
+    val startHex: Int,
+    val endHex: Int
 ) {
-    EMERALD("Warm Emerald", "#1F6E58", "#2E8B6E"),
-    GOLD("Obsidian Gold", "#D4A24C", "#E8C37A"),
-    OCEAN("Deep Teal", "#1B6B7A", "#2C8FA1"),
-    TERRACOTTA("Warm Clay", "#B8563D", "#D47259"),
-    SLATE("Executive Slate", "#3D5265", "#58728A")
+    EMERALD("Warm Emerald", 0xFF1F6E58.toInt(), 0xFF2E8B6E.toInt()),
+    GOLD("Obsidian Gold", 0xFFD4A24C.toInt(), 0xFFE8C37A.toInt()),
+    OCEAN("Deep Teal", 0xFF1B6B7A.toInt(), 0xFF2C8FA1.toInt()),
+    TERRACOTTA("Warm Clay", 0xFFB8563D.toInt(), 0xFFD47259.toInt()),
+    SLATE("Executive Slate", 0xFF3D5265.toInt(), 0xFF58728A.toInt())
 }
 
 enum class AppIconStyle(
@@ -30,10 +30,10 @@ enum class AppIconStyle(
     val aliasSuffix: String
 ) {
     DEFAULT("Classic", ".MainActivityDefault"),
-    LIGHT("Light Glass", ".MainActivityLight"),
-    DARK("Dark Obsidian", ".MainActivityDark"),
-    GOLD("Gold Edition", ".MainActivityGold"),
-    EMERALD("Emerald", ".MainActivityEmerald")
+    WARM_IVORY("Warm Ivory", ".MainActivityWarmIvory"),
+    MIDNIGHT_GLASS("Midnight Glass", ".MainActivityMidnightGlass"),
+    CORAL_GOLD("Coral Gold", ".MainActivityCoralGold"),
+    SAGE_EMERALD("Sage Emerald", ".MainActivitySageEmerald")
 }
 
 enum class CalendarSpanMode(val label: String) {
@@ -47,21 +47,21 @@ data class UserSettingsState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val accentColor: AppAccentColor = AppAccentColor.EMERALD,
     val iconStyle: AppIconStyle = AppIconStyle.DEFAULT,
-    val customAccentHex: String? = null,
-    val customPrimaryTextHex: String? = null,
-    val customSecondaryTextHex: String? = null,
-    val customCardSurfaceHex: String? = null,
+    val customAccentHex: Long = 0L,
+    val customPrimaryTextHex: Long = 0L,
+    val customSecondaryTextHex: Long = 0L,
+    val customCardSurfaceHex: Long = 0L,
     val isPrivacyMasked: Boolean = false,
     val secureAppSwitcher: Boolean = false,
-    val pinCode: String? = null,
+    val pinCode: String = "",
     val biometricEnabled: Boolean = false,
     val userName: String = "",
-    val profilePhotoPath: String? = null,
-    val backupEmail: String? = null,
+    val profilePhotoPath: String = "",
+    val backupEmail: String = "",
     val autoCheckUpdates: Boolean = true,
-    val dismissedUpdateTag: String? = null,
+    val dismissedUpdateTag: String = "",
     val calendarMode: CalendarSpanMode = CalendarSpanMode.MONTHLY,
-    val lastUsedAccountId: Long? = null
+    val lastUsedAccountId: Long = 0L
 )
 
 class AppPreferences(context: Context) {
@@ -77,27 +77,26 @@ class AppPreferences(context: Context) {
         val accentName = prefs.getString(KEY_ACCENT_COLOR, AppAccentColor.EMERALD.name)
         val iconName = prefs.getString(KEY_ICON_STYLE, AppIconStyle.DEFAULT.name)
         val calendarName = prefs.getString(KEY_CALENDAR_MODE, CalendarSpanMode.MONTHLY.name)
-        val lastAccount = prefs.getLong(KEY_LAST_ACCOUNT_ID, -1L)
 
         return UserSettingsState(
             themeMode = AppThemeMode.entries.firstOrNull { it.name == themeName } ?: AppThemeMode.LIGHT,
             accentColor = AppAccentColor.entries.firstOrNull { it.name == accentName } ?: AppAccentColor.EMERALD,
             iconStyle = AppIconStyle.entries.firstOrNull { it.name == iconName } ?: AppIconStyle.DEFAULT,
-            customAccentHex = prefs.getString(KEY_CUSTOM_ACCENT_HEX, null),
-            customPrimaryTextHex = prefs.getString(KEY_CUSTOM_PRIMARY_TEXT_HEX, null),
-            customSecondaryTextHex = prefs.getString(KEY_CUSTOM_SECONDARY_TEXT_HEX, null),
-            customCardSurfaceHex = prefs.getString(KEY_CUSTOM_CARD_SURFACE_HEX, null),
+            customAccentHex = prefs.getLong(KEY_CUSTOM_ACCENT_HEX, 0L),
+            customPrimaryTextHex = prefs.getLong(KEY_CUSTOM_PRIMARY_TEXT_HEX, 0L),
+            customSecondaryTextHex = prefs.getLong(KEY_CUSTOM_SECONDARY_TEXT_HEX, 0L),
+            customCardSurfaceHex = prefs.getLong(KEY_CUSTOM_CARD_SURFACE_HEX, 0L),
             isPrivacyMasked = prefs.getBoolean(KEY_PRIVACY_MASKED, false),
             secureAppSwitcher = prefs.getBoolean(KEY_SECURE_APP_SWITCHER, false),
-            pinCode = prefs.getString(KEY_PIN_CODE, null),
+            pinCode = prefs.getString(KEY_PIN_CODE, "") ?: "",
             biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false),
             userName = prefs.getString(KEY_USER_NAME, "") ?: "",
-            profilePhotoPath = prefs.getString(KEY_PROFILE_PHOTO_PATH, null),
-            backupEmail = prefs.getString(KEY_BACKUP_EMAIL, null),
+            profilePhotoPath = prefs.getString(KEY_PROFILE_PHOTO_PATH, "") ?: "",
+            backupEmail = prefs.getString(KEY_BACKUP_EMAIL, "") ?: "",
             autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true),
-            dismissedUpdateTag = prefs.getString(KEY_DISMISSED_UPDATE_TAG, null),
+            dismissedUpdateTag = prefs.getString(KEY_DISMISSED_UPDATE_TAG, "") ?: "",
             calendarMode = CalendarSpanMode.entries.firstOrNull { it.name == calendarName } ?: CalendarSpanMode.MONTHLY,
-            lastUsedAccountId = if (lastAccount > 0L) lastAccount else null
+            lastUsedAccountId = prefs.getLong(KEY_LAST_ACCOUNT_ID, 0L)
         )
     }
 
@@ -109,9 +108,9 @@ class AppPreferences(context: Context) {
     fun setAccentColor(color: AppAccentColor) {
         prefs.edit()
             .putString(KEY_ACCENT_COLOR, color.name)
-            .remove(KEY_CUSTOM_ACCENT_HEX)
+            .putLong(KEY_CUSTOM_ACCENT_HEX, 0L)
             .apply()
-        _state.update { it.copy(accentColor = color, customAccentHex = null) }
+        _state.update { it.copy(accentColor = color, customAccentHex = 0L) }
     }
 
     fun setIconStyle(style: AppIconStyle) {
@@ -119,43 +118,39 @@ class AppPreferences(context: Context) {
         _state.update { it.copy(iconStyle = style) }
     }
 
-    fun setCustomAccentHex(hex: String?) {
-        val clean = hex?.takeIf { it.isNotBlank() }
-        prefs.edit().putString(KEY_CUSTOM_ACCENT_HEX, clean).apply()
-        _state.update { it.copy(customAccentHex = clean) }
+    fun setCustomAccentHex(argb: Long) {
+        prefs.edit().putLong(KEY_CUSTOM_ACCENT_HEX, argb).apply()
+        _state.update { it.copy(customAccentHex = argb) }
     }
 
-    fun setCustomPrimaryTextHex(hex: String?) {
-        val clean = hex?.takeIf { it.isNotBlank() }
-        prefs.edit().putString(KEY_CUSTOM_PRIMARY_TEXT_HEX, clean).apply()
-        _state.update { it.copy(customPrimaryTextHex = clean) }
+    fun setCustomPrimaryTextHex(argb: Long) {
+        prefs.edit().putLong(KEY_CUSTOM_PRIMARY_TEXT_HEX, argb).apply()
+        _state.update { it.copy(customPrimaryTextHex = argb) }
     }
 
-    fun setCustomSecondaryTextHex(hex: String?) {
-        val clean = hex?.takeIf { it.isNotBlank() }
-        prefs.edit().putString(KEY_CUSTOM_SECONDARY_TEXT_HEX, clean).apply()
-        _state.update { it.copy(customSecondaryTextHex = clean) }
+    fun setCustomSecondaryTextHex(argb: Long) {
+        prefs.edit().putLong(KEY_CUSTOM_SECONDARY_TEXT_HEX, argb).apply()
+        _state.update { it.copy(customSecondaryTextHex = argb) }
     }
 
-    fun setCustomCardSurfaceHex(hex: String?) {
-        val clean = hex?.takeIf { it.isNotBlank() }
-        prefs.edit().putString(KEY_CUSTOM_CARD_SURFACE_HEX, clean).apply()
-        _state.update { it.copy(customCardSurfaceHex = clean) }
+    fun setCustomCardSurfaceHex(argb: Long) {
+        prefs.edit().putLong(KEY_CUSTOM_CARD_SURFACE_HEX, argb).apply()
+        _state.update { it.copy(customCardSurfaceHex = argb) }
     }
 
     fun resetCustomColors() {
         prefs.edit()
-            .remove(KEY_CUSTOM_ACCENT_HEX)
-            .remove(KEY_CUSTOM_PRIMARY_TEXT_HEX)
-            .remove(KEY_CUSTOM_SECONDARY_TEXT_HEX)
-            .remove(KEY_CUSTOM_CARD_SURFACE_HEX)
+            .putLong(KEY_CUSTOM_ACCENT_HEX, 0L)
+            .putLong(KEY_CUSTOM_PRIMARY_TEXT_HEX, 0L)
+            .putLong(KEY_CUSTOM_SECONDARY_TEXT_HEX, 0L)
+            .putLong(KEY_CUSTOM_CARD_SURFACE_HEX, 0L)
             .apply()
         _state.update {
             it.copy(
-                customAccentHex = null,
-                customPrimaryTextHex = null,
-                customSecondaryTextHex = null,
-                customCardSurfaceHex = null
+                customAccentHex = 0L,
+                customPrimaryTextHex = 0L,
+                customSecondaryTextHex = 0L,
+                customCardSurfaceHex = 0L
             )
         }
     }
@@ -172,7 +167,7 @@ class AppPreferences(context: Context) {
     }
 
     fun setPinCode(pin: String?) {
-        val clean = pin?.takeIf { it.isNotBlank() }
+        val clean = pin ?: ""
         prefs.edit().putString(KEY_PIN_CODE, clean).apply()
         _state.update { it.copy(pinCode = clean) }
     }
@@ -188,12 +183,13 @@ class AppPreferences(context: Context) {
     }
 
     fun setProfilePhotoPath(path: String?) {
-        prefs.edit().putString(KEY_PROFILE_PHOTO_PATH, path).apply()
-        _state.update { it.copy(profilePhotoPath = path) }
+        val clean = path ?: ""
+        prefs.edit().putString(KEY_PROFILE_PHOTO_PATH, clean).apply()
+        _state.update { it.copy(profilePhotoPath = clean) }
     }
 
     fun setBackupEmail(email: String?) {
-        val clean = email?.takeIf { it.isNotBlank() }
+        val clean = email ?: ""
         prefs.edit().putString(KEY_BACKUP_EMAIL, clean).apply()
         _state.update { it.copy(backupEmail = clean) }
     }
@@ -204,8 +200,9 @@ class AppPreferences(context: Context) {
     }
 
     fun setDismissedUpdateTag(tag: String?) {
-        prefs.edit().putString(KEY_DISMISSED_UPDATE_TAG, tag).apply()
-        _state.update { it.copy(dismissedUpdateTag = tag) }
+        val clean = tag ?: ""
+        prefs.edit().putString(KEY_DISMISSED_UPDATE_TAG, clean).apply()
+        _state.update { it.copy(dismissedUpdateTag = clean) }
     }
 
     fun setCalendarMode(mode: CalendarSpanMode) {
@@ -214,12 +211,9 @@ class AppPreferences(context: Context) {
     }
 
     fun setLastUsedAccountId(accountId: Long?) {
-        if (accountId != null && accountId > 0L) {
-            prefs.edit().putLong(KEY_LAST_ACCOUNT_ID, accountId).apply()
-        } else {
-            prefs.edit().remove(KEY_LAST_ACCOUNT_ID).apply()
-        }
-        _state.update { it.copy(lastUsedAccountId = accountId) }
+        val id = accountId ?: 0L
+        prefs.edit().putLong(KEY_LAST_ACCOUNT_ID, id).apply()
+        _state.update { it.copy(lastUsedAccountId = id) }
     }
 
     private companion object {
