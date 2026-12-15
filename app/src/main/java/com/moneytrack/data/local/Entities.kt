@@ -1,152 +1,83 @@
-package com.moneytrack.data.local
+package com.sagarchauhan.moneytrack.data.local
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import java.math.BigDecimal
 
-enum class AccountType(val label: String) {
-    BANK("Bank Account"),
-    CASH("Cash Wallet"),
-    UPI("UPI / Digital Wallet"),
-    OTHER("Other")
+enum class AccountType {
+    CASH,
+    BANK,
+    CREDIT_CARD
 }
 
-enum class TransactionType(val label: String) {
-    INCOME("Income"),
-    EXPENSE("Expense"),
-    TRANSFER("Transfer")
+enum class TransactionType {
+    INCOME,
+    EXPENSE,
+    TRANSFER
 }
 
-enum class PaymentMethod(val label: String) {
-    UPI("UPI"),
-    CASH("Cash"),
-    DEBIT_CARD("Debit Card"),
-    CREDIT_CARD("Credit Card"),
-    NET_BANKING("Net Banking"),
-    AUTO_DEBIT("Auto Debit")
-}
-
-enum class RecurrenceFrequency(val label: String) {
-    NONE("One-Time"),
-    DAILY("Daily"),
-    WEEKLY("Weekly"),
-    MONTHLY("Monthly"),
-    YEARLY("Yearly")
+enum class LoanType {
+    BORROWED,
+    LENT
 }
 
 @Entity(tableName = "accounts")
 data class AccountEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val type: AccountType,
-    val openingBalance: BigDecimal,
-    val currentBalance: BigDecimal,
-    val accountNumberLast4: String = "",
-    val createdAt: Long = System.currentTimeMillis()
-)
-
-@Entity(tableName = "account_balance_history")
-data class AccountBalanceHistoryEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val accountId: Long,
-    val balanceAfter: BigDecimal,
-    val changeAmount: BigDecimal,
-    val reason: String,
-    val recordedAt: Long = System.currentTimeMillis()
-)
-
-@Entity(tableName = "transactions")
-data class TransactionEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val title: String,
-    val amount: BigDecimal,
-    val type: TransactionType,
-    val category: String,
-    val subcategory: String = "",
-    val paymentMethod: PaymentMethod = PaymentMethod.UPI,
-    val accountId: Long,
-    val toAccountId: Long? = null,
-    val creditCardId: Long? = null,
-    val isCardBillSettlement: Boolean = false,
-    val dateMillis: Long,
-    val notes: String = "",
-    val recurrence: RecurrenceFrequency = RecurrenceFrequency.NONE,
-    val nextRecurringDateMillis: Long? = null
+    // BANK/CASH: positive = available money
+    // CREDIT_CARD: positive = unpaid bill/liability owed
+    val balance: Double = 0.0,
+    val creditLimit: Double = 0.0,
+    val billingDay: Int = 1,
+    val dueDay: Int = 15,
+    val colorHex: String = "#D98A4E"
 )
 
 @Entity(tableName = "categories")
 data class CategoryEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val isIncome: Boolean,
-    val subcategoriesCsv: String = "",
-    val isCustom: Boolean = true
+    val type: TransactionType,
+    val iconName: String = "category",
+    val colorHex: String = "#C87D4B"
+)
+
+@Entity(tableName = "sub_categories")
+data class SubCategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val categoryId: Long,
+    val name: String
+)
+
+@Entity(tableName = "transactions")
+data class TransactionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val amount: Double,
+    val type: TransactionType,
+    val accountId: Long,
+    val toAccountId: Long? = null, // Populated for Credit Card bill payments & self-transfers
+    val categoryId: Long? = null,
+    val subCategoryId: Long? = null,
+    val note: String = "",
+    val isIntermediaryTransfer: Boolean = false,
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "loans")
 data class LoanEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val name: String,
-    val lenderName: String,
-    val principalAmount: BigDecimal,
-    val remainingPrincipal: BigDecimal,
-    val annualInterestRate: BigDecimal,
-    val tenureMonths: Int,
-    val emiAmount: BigDecimal,
-    val totalInterestPaid: BigDecimal = BigDecimal.ZERO,
-    val emisPaidCount: Int = 0,
-    val startDateMillis: Long,
-    val nextEmiDateMillis: Long,
-    val linkedAccountId: Long? = null,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val personOrBankName: String,
+    val loanType: LoanType,
+    val principalAmount: Double,
+    val paidAmount: Double = 0.0,
+    val emiAmount: Double = 0.0,
+    val totalEmis: Int = 0,
+    val paidEmis: Int = 0,
+    val interestRate: Double = 0.0,
+    val startDateMillis: Long = System.currentTimeMillis(),
+    val nextDueDateMillis: Long = System.currentTimeMillis(),
+    val note: String = "",
     val isClosed: Boolean = false
 )
-
-@Entity(tableName = "loan_payments")
-data class LoanPaymentEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val loanId: Long,
-    val installmentNumber: Int,
-    val emiPaid: BigDecimal,
-    val principalComponent: BigDecimal,
-    val interestComponent: BigDecimal,
-    val remainingPrincipalAfter: BigDecimal,
-    val paidDateMillis: Long,
-    val notes: String = ""
-)
-
-@Entity(tableName = "credit_cards")
-data class CreditCardEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val cardName: String,
-    val bankName: String,
-    val last4Digits: String = "",
-    val creditLimit: BigDecimal,
-    val outstandingAmount: BigDecimal,
-    val billingCycleStartDay: Int = 1,
-    val statementDay: Int = 15,
-    val paymentDueDay: Int = 5
-) {
-    val availableCredit: BigDecimal
-        get() = (creditLimit - outstandingAmount).max(BigDecimal.ZERO)
-}
-
-@Entity(tableName = "credit_card_payments")
-data class CreditCardPaymentEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val creditCardId: Long,
-    val amountPaid: BigDecimal,
-    val paidDateMillis: Long,
-    val fromAccountId: Long? = null,
-    val notes: String = ""
-)
-
-@Entity(tableName = "budgets")
-data class BudgetEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val category: String,
-    val limitAmount: BigDecimal,
-    val month: Int,
-    val year: Int,
-    val alertThresholdPercent: Int = 80
-)
-// END
