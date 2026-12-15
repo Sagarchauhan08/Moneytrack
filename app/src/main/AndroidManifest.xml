@@ -28,8 +28,8 @@
             android:name=".LauncherAliasLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
-            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_launcher_light"
+            android:roundIcon="@drawable/ic_launcher_light"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -42,8 +42,8 @@
             android:name=".LauncherAliasDark"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
-            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_launcher_dark"
+            android:roundIcon="@drawable/ic_launcher_dark"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -56,8 +56,8 @@
             android:name=".LauncherAliasCoral"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
-            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_launcher_coral"
+            android:roundIcon="@drawable/ic_launcher_coral"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -70,8 +70,8 @@
             android:name=".LauncherAliasEmerald"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
-            android:roundIcon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_launcher_emerald"
+            android:roundIcon="@drawable/ic_launcher_emerald"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
