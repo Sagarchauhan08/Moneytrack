@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileOpen
@@ -84,6 +85,7 @@ import com.moneytrack.ui.components.GlassButtonVariant
 import com.moneytrack.ui.components.GlassCard
 import com.moneytrack.ui.components.GlassField
 import com.moneytrack.ui.components.GlassIconButton
+import com.moneytrack.ui.components.ProfileHeaderBadge
 import com.moneytrack.ui.components.SegmentedControl
 import com.moneytrack.ui.theme.LocalGlassTokens
 import com.moneytrack.ui.viewmodel.MoneyTrackViewModel
@@ -100,6 +102,8 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
 
+    var showProfileSheet by remember { mutableStateOf(false) }
+
     // Collapsible section states (Privacy & Backup stay open by default for fast access)
     var appearanceExpanded by remember { mutableStateOf(true) }
     var appLockExpanded by remember { mutableStateOf(false) }
@@ -114,8 +118,8 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
     var gmailDraft by remember(settings.backupEmail) { mutableStateOf(settings.backupEmail) }
 
     // Custom categories & direct subcategory creation state
-    var categoryModeIndex by remember { mutableIntStateOf(0) } // 0 = Add to existing, 1 = New category
-    var catTypeIndex by remember { mutableIntStateOf(0) } // 0 = Expense, 1 = Income
+    var categoryModeIndex by remember { mutableIntStateOf(0) }
+    var catTypeIndex by remember { mutableIntStateOf(0) }
     val isIncomeCat = catTypeIndex == 1
     val existingCatOptions = remember(isIncomeCat, customCategories) {
         CategoryDefaults.mergedCategoryNames(isIncomeCat, customCategories)
@@ -129,8 +133,8 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
 
     val appVersionName = remember(context) {
         runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.1"
-        }.getOrDefault("1.0.1")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.2"
+        }.getOrDefault("1.0.2")
     }
 
     // Restore JSON file picker
@@ -154,7 +158,7 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // HEADER + COMPACT PROFILE & VERSION CARD
+        // HEADER + UNIFIED PROFILE CARD (Displays Real Profile Photo + Edit Profile Sheet)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -164,67 +168,59 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
                     color = tokens.textPrimary
                 )
 
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(
+                    onClick = { showProfileSheet = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        val initials = remember(settings.userName) {
-                            settings.userName
-                                .split(" ")
-                                .filter { it.isNotBlank() }
-                                .take(2)
-                                .joinToString("") { it.first().uppercaseChar().toString() }
-                                .ifBlank { "MT" }
+                        Box(modifier = Modifier.weight(1f)) {
+                            ProfileHeaderBadge(
+                                userName = settings.userName,
+                                photoPath = settings.profilePhotoPath,
+                                onClick = { showProfileSheet = true }
+                            )
                         }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(tokens.accentStart, tokens.accentEnd)
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (hasActivePin) Color(0xFF10B981).copy(alpha = 0.16f)
+                                        else tokens.rowFill
                                     )
+                                    .border(1.dp, tokens.borderColor, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (hasActivePin) "PIN Active · v$appVersionName" else "No PIN · v$appVersionName",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (hasActivePin) Color(0xFF10B981) else tokens.textSecondary
                                 )
-                        ) {
-                            Text(
-                                text = initials,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = settings.userName.ifBlank { "MoneyTrack User" },
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = "Local-First Ledger · v$appVersionName",
-                                fontSize = 12.sp,
-                                color = tokens.textMuted
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (hasActivePin) Color(0xFF10B981).copy(alpha = 0.16f)
-                                    else tokens.rowFill
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { showProfileSheet = true }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Edit Profile",
+                                    tint = tokens.accentStart,
+                                    modifier = Modifier.size(14.dp)
                                 )
-                                .border(1.dp, tokens.borderColor, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = if (hasActivePin) "PIN Active" else "No PIN",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (hasActivePin) Color(0xFF10B981) else tokens.textSecondary
-                            )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Edit profile",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.accentStart
+                                )
+                            }
                         }
                     }
                 }
@@ -245,7 +241,6 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
                     Column {
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Live Theme & Color Preview Strip
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -312,7 +307,6 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Non-clipped wrap grid for accent colors
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -369,7 +363,6 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
                             }
                         }
 
-                        // Granular Text & Surface Color Customization (Non-clipped FlowRow)
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -423,7 +416,6 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
                             onSelect = { viewModel.setCustomCardSurfaceHex(it) }
                         )
 
-                        // App Launcher Icon Style Switcher with Visual Icon Previews
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = "App icon style (updates home screen icon)",
@@ -1026,6 +1018,19 @@ fun BackupAndSettingsScreen(viewModel: MoneyTrackViewModel) {
             }
         }
     }
+
+    if (showProfileSheet) {
+        ProfileEditorSheet(
+            currentName = settings.userName,
+            currentPhotoPath = settings.profilePhotoPath,
+            onSave = { newName, newPhotoPath ->
+                viewModel.setUserName(newName)
+                viewModel.setProfilePhotoPath(newPhotoPath)
+                showProfileSheet = false
+            },
+            onDismiss = { showProfileSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -1193,8 +1198,6 @@ private fun applyLauncherIconStyle(context: Context, style: AppIconStyle) {
     val pm = context.packageManager
     val pkg = context.packageName
 
-    // Enable chosen alias first so launcher always has an active entry point,
-    // then disable inactive components.
     if (style == AppIconStyle.DEFAULT) {
         pm.setComponentEnabledSetting(
             ComponentName(pkg, "$pkg.MainActivity"),
