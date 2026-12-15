@@ -396,7 +396,12 @@ class PdfExportManager(
                 canvas.drawText(catText.take(24), marginX + colDateW + colTitleW + 5f, y + 12f, primaryTextPaint)
                 canvas.drawText(subText.take(24), marginX + colDateW + colTitleW + 5f, y + 23f, secondaryTextPaint)
 
-                val accName = accountsMap[tx.accountId]?.name ?: "Account"
+                val accName = when {
+    tx.isCardBillSettlement -> "${accountsMap[tx.accountId]?.name ?: "Bank"} → ${cardsMap[tx.creditCardId]?.cardName ?: "Card"}"
+    tx.creditCardId != null -> cardsMap[tx.creditCardId]?.cardName ?: "Credit Card"
+    else -> accountsMap[tx.accountId]?.name ?: "Account"
+}
+
                 canvas.drawText(accName.take(13), marginX + colDateW + colTitleW + colCatW + 5f, y + 12f, primaryTextPaint)
                 canvas.drawText(tx.paymentMethod.label.take(13), marginX + colDateW + colTitleW + colCatW + 5f, y + 23f, secondaryTextPaint)
 
