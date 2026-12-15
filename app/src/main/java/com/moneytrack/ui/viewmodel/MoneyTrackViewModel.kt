@@ -1,66 +1,75 @@
-package com.sagarchauhan.moneytrack.ui.viewmodel
+package com.moneytrack.ui.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.sagarchauhan.moneytrack.data.local.*
+import com.moneytrack.core.util.DateUtils
+import com.moneytrack.data.local.*
+import com.moneytrack.domain.model.CategoryDefaults
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.math.BigDecimal
+import java.time.LocalDate
 
 data class DashboardMetrics(
-    val totalBankCash: Double = 0.0,
-    val unpaidCardDebt: Double = 0.0,
-    val safeToSpend: Double = 0.0,
-    val monthlyIncome: Double = 0.0,
-    val monthlyExpenses: Double = 0.0,
-    val netMonthlyRemaining: Double = 0.0
+    val totalBankCash: BigDecimal = BigDecimal.ZERO,
+    val unpaidCardDebt: BigDecimal = BigDecimal.ZERO,
+    val safeToSpend: BigDecimal = BigDecimal.ZERO,
+    val monthlyIncome: BigDecimal = BigDecimal.ZERO,
+    val monthlyExpenses: BigDecimal = BigDecimal.ZERO,
+    val netMonthlyRemaining: BigDecimal = BigDecimal.ZERO
 )
 
 class MoneyTrackViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val dao = MoneyTrackDatabase.getInstance(application).financeDao()
+    val database: MoneyTrackDatabase = MoneyTrackDatabase.getInstance(application)
 
-    private val monthBounds: Pair<Long, Long> = run {
-        val cal = Calendar.getInstance()
-        cal.set(Calendar.DAY_OF_MONTH, 1)
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        val start = cal.timeInMillis
-
-        cal.add(Calendar.MONTH, 1)
-        cal.add(Calendar.MILLISECOND, -1)
-        val end = cal.timeInMillis
-        start to end
-    }
-
-    val accounts: StateFlow<List<AccountEntity>> = dao.observeAllAccounts()
+    val accounts: StateFlow<List<AccountEntity>> = database.accountDao().observeAllAccounts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val categories: StateFlow<List<CategoryEntity>> = dao.observeAllCategories()
+    val transactions: StateFlow<List<TransactionEntity>> = database.transactionDao().observeAllTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val subCategories: StateFlow<List<SubCategoryEntity>> = dao.observeAllSubCategories()
+    val categories: StateFlow<List<CategoryEntity>> = database.categoryDao().observeAllCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val transactions: StateFlow<List<TransactionEntity>> = dao.observeAllTransactions()
+    val loans: StateFlow<List<LoanEntity>> = database.loanDao().observeAllLoans()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val loans: StateFlow<List<LoanEntity>> = dao.observeAllLoans()
+    val creditCards: StateFlow<List<CreditCardEntity>> = database.creditCardDao().observeAllCreditCards()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val budgets: StateFlow<List<BudgetEntity>> = database.budgetDao().observeAllBudgets()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val dashboardMetrics: StateFlow<DashboardMetrics> = combine(
-        dao.observeLiquidCash(),
-        dao.observeCreditCardLiability(),
-        dao.observeMonthlyIncome(monthBounds.first, monthBounds.second),
-        dao.observeMonthlyExpenses(monthBounds.first, monthBounds.second)
-    ) { cash, cardDebt, income, expenses ->
+        accounts,
+        creditCards,
+        transactions
+    ) { accList, cardList, txList ->
+        val today = LocalDate.now()
+        val startMillis = DateUtils.startOfMonthMillis(today.year, today.monthValue)
+        val endMillis = DateUtils.endOfMonthMillis(today.year, today.monthValue)
+
+        val totalCash = accList.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentBalance }
+        val cardDebt = cardList.fold(BigDecimal.ZERO) { acc, card -> acc + card.outstandingAmount }
+
+        val periodTxs = txList
+            .filter { it.dateMillis in startMillis..endMillis }
+            .filterNot { CategoryDefaults.isIntermediaryTransaction(it) }
+
+        val income = periodTxs
+            .filter { it.type == TransactionType.INCOME }
+            .fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+
+        val expenses = periodTxs
+            .filter { it.type == TransactionType.EXPENSE && !it.isCardBillSettlement }
+            .fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+
         DashboardMetrics(
-            totalBankCash = cash,
+            totalBankCash = totalCash,
             unpaidCardDebt = cardDebt,
-            safeToSpend = cash - cardDebt,
+            safeToSpend = totalCash - cardDebt,
             monthlyIncome = income,
             monthlyExpenses = expenses,
             netMonthlyRemaining = income - expenses
@@ -72,89 +81,90 @@ class MoneyTrackViewModel(application: Application) : AndroidViewModel(applicati
     )
 
     fun addAccount(account: AccountEntity) {
-        viewModelScope.launch { dao.insertAccount(account) }
+        viewModelScope.launch { database.accountDao().insertAccount(account) }
     }
 
     fun updateAccount(account: AccountEntity) {
-        viewModelScope.launch { dao.updateAccount(account) }
+        viewModelScope.launch { database.accountDao().updateAccount(account) }
     }
 
     fun deleteAccount(account: AccountEntity) {
-        viewModelScope.launch { dao.deleteAccount(account) }
+        viewModelScope.launch { database.accountDao().deleteAccount(account) }
     }
 
-    fun addCategory(
-        name: String,
-        type: TransactionType,
-        iconName: String = "category",
-        colorHex: String = "#C87D4B"
-    ) {
-        viewModelScope.launch {
-            dao.insertCategory(
-                CategoryEntity(
-                    name = name,
-                    type = type,
-                    iconName = iconName,
-                    colorHex = colorHex
-                )
-            )
-        }
+    fun addCreditCard(card: CreditCardEntity) {
+        viewModelScope.launch { database.creditCardDao().insertCreditCard(card) }
     }
 
-    fun addSubCategory(categoryId: Long, name: String) {
-        viewModelScope.launch {
-            dao.insertSubCategory(SubCategoryEntity(categoryId = categoryId, name = name))
-        }
+    fun updateCreditCard(card: CreditCardEntity) {
+        viewModelScope.launch { database.creditCardDao().updateCreditCard(card) }
+    }
+
+    fun deleteCreditCard(card: CreditCardEntity) {
+        viewModelScope.launch { database.creditCardDao().deleteCreditCard(card) }
     }
 
     fun addTransaction(tx: TransactionEntity) {
-        viewModelScope.launch {
-            dao.recordTransactionAtomic(tx)
-        }
+        viewModelScope.launch { database.recordTransactionAtomic(tx) }
     }
 
     fun updateTransaction(oldTx: TransactionEntity, newTx: TransactionEntity) {
-        viewModelScope.launch {
-            dao.updateTransactionAtomic(oldTx, newTx)
-        }
+        viewModelScope.launch { database.updateTransactionAtomic(oldTx, newTx) }
     }
 
     fun deleteTransaction(tx: TransactionEntity) {
-        viewModelScope.launch {
-            dao.deleteTransactionAtomic(tx)
-        }
+        viewModelScope.launch { database.deleteTransactionAtomic(tx) }
     }
 
     fun payCreditCardBill(
         fromBankAccountId: Long,
-        creditCardAccountId: Long,
-        amount: Double,
-        note: String = "Credit Card Bill Payment"
+        creditCardId: Long,
+        amount: BigDecimal,
+        notes: String = "Credit Card Bill Settlement"
     ) {
-        if (amount <= 0.0) return
+        if (amount <= BigDecimal.ZERO) return
         viewModelScope.launch {
-            dao.recordTransactionAtomic(
+            database.recordTransactionAtomic(
                 TransactionEntity(
-                    title = "Card Bill Payment",
+                    title = "Credit Card Bill Payment",
                     amount = amount,
                     type = TransactionType.TRANSFER,
+                    category = "Credit Card Bill",
+                    paymentMethod = PaymentMethod.BANK_TRANSFER,
                     accountId = fromBankAccountId,
-                    toAccountId = creditCardAccountId,
-                    note = note
+                    creditCardId = creditCardId,
+                    isCardBillSettlement = true,
+                    notes = notes
                 )
             )
         }
     }
 
+    fun addCategory(category: CategoryEntity) {
+        viewModelScope.launch { database.categoryDao().insertCategory(category) }
+    }
+
+    fun updateCategory(category: CategoryEntity) {
+        viewModelScope.launch { database.categoryDao().updateCategory(category) }
+    }
+
+    fun deleteCategory(category: CategoryEntity) {
+        viewModelScope.launch { database.categoryDao().deleteCategory(category) }
+    }
+
     fun addLoan(loan: LoanEntity) {
-        viewModelScope.launch { dao.insertLoan(loan) }
+        viewModelScope.launch { database.loanDao().insertLoan(loan) }
     }
 
     fun updateLoan(loan: LoanEntity) {
-        viewModelScope.launch { dao.updateLoan(loan) }
+        viewModelScope.launch { database.loanDao().updateLoan(loan) }
     }
 
     fun deleteLoan(loan: LoanEntity) {
-        viewModelScope.launch { dao.deleteLoan(loan) }
+        viewModelScope.launch { database.loanDao().deleteLoan(loan) }
+    }
+
+    fun addBudget(budget: BudgetEntity) {
+        viewModelScope.launch { database.budgetDao().insertBudget(budget) }
     }
 }
