@@ -29,79 +29,77 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import com.moneytrack.data.preferences.AppAccentColor
 import com.moneytrack.data.preferences.AppThemeMode
 import com.moneytrack.data.preferences.UserSettingsState
 
-enum class MoneyTrackPreset(val displayName: String, val isDark: Boolean) {
-    WARM_SAND("Warm Sand", false),
-    SAGE_MINT("Sage Ledger", false),
-    OBSIDIAN_GOLD("Obsidian Gold", true),
-    ESPRESSO_BRONZE("Espresso Glass", true)
-}
-
 @Immutable
 data class GlassTokens(
-    val canvasStart: Color,
-    val canvasEnd: Color,
+    val bgTop: Color,
+    val bgMid: Color,
+    val bgBottom: Color,
+    val orbPrimary: Color,
+    val orbSecondary: Color,
+    val orbTertiary: Color,
     val cardFill: Color,
-    val cardElevated: Color,
-    val cardBorder: Color,
-    val highlightTop: Color,
-    val pillFill: Color,
-    val navBarFill: Color,
-    val navBarBorder: Color,
+    val rowFill: Color,
+    val sheetFill: Color,
+    val tabBarFill: Color,
+    val borderColor: Color,
+    val shadowColor: Color,
+    val topHighlight: Color,
     val textPrimary: Color,
     val textSecondary: Color,
-    val accent: Color,
-    val accentSoft: Color,
-    val positive: Color,
-    val positiveSoft: Color,
-    val negative: Color,
-    val negativeSoft: Color,
-    val warning: Color,
-    val warningSoft: Color,
+    val textMuted: Color,
+    val accentStart: Color,
+    val accentEnd: Color,
+    val heroStart: Color,
+    val heroEnd: Color,
+    val incomePillBg: Color,
+    val incomePillText: Color,
+    val expensePillBg: Color,
+    val expensePillText: Color,
+    val tileIncomeBg: Color,
+    val tileExpenseBg: Color,
+    val tileCardDueBg: Color,
     val isDark: Boolean
 )
 
 val LocalGlassTokens = staticCompositionLocalOf {
     GlassTokens(
-        canvasStart = Color(0xFFF7F5F0),
-        canvasEnd = Color(0xFFF1EDE4),
-        cardFill = Color(0xEBFFFFFF),
-        cardElevated = Color(0xF7FFFDF9),
-        cardBorder = Color(0x161A1916),
-        highlightTop = Color(0x99FFFFFF),
-        pillFill = Color(0xFFF0ECE1),
-        navBarFill = Color(0xF2FDFCF9),
-        navBarBorder = Color(0x1A1A1916),
+        bgTop = Color(0xFFF8F6F1),
+        bgMid = Color(0xFFF4F1EA),
+        bgBottom = Color(0xFFEEEAE0),
+        orbPrimary = Color(0x241F6E58),
+        orbSecondary = Color(0x1FD4A24C),
+        orbTertiary = Color(0x1A2E8B6E),
+        cardFill = Color(0xECFFFFFF),
+        rowFill = Color(0xF5FAF8F3),
+        sheetFill = Color(0xFAFFFDF9),
+        tabBarFill = Color(0xF5FDFCF9),
+        borderColor = Color(0x181A1916),
+        shadowColor = Color(0x141A1916),
+        topHighlight = Color(0xB3FFFFFF),
         textPrimary = Color(0xFF1A1916),
-        textSecondary = Color(0xFF635F57),
-        accent = Color(0xFF1F6E58),
-        accentSoft = Color(0xFFD9EFE7),
-        positive = Color(0xFF1B7A56),
-        positiveSoft = Color(0xFFE2F4EC),
-        negative = Color(0xFFC84B31),
-        negativeSoft = Color(0xFFFBEAE6),
-        warning = Color(0xFFB86E14),
-        warningSoft = Color(0xFFFCF1E1),
+        textSecondary = Color(0xFF57534B),
+        textMuted = Color(0xFF8A8479),
+        accentStart = Color(0xFF1F6E58),
+        accentEnd = Color(0xFF2E8B6E),
+        heroStart = Color(0xFF185846),
+        heroEnd = Color(0xFF287A61),
+        incomePillBg = Color(0xFFE2F4EC),
+        incomePillText = Color(0xFF166949),
+        expensePillBg = Color(0xFFFBEAE6),
+        expensePillText = Color(0xFFB83E27),
+        tileIncomeBg = Color(0xFFE6F5EE),
+        tileExpenseBg = Color(0xFFFCECE8),
+        tileCardDueBg = Color(0xFFFCF2E3),
         isDark = false
     )
 }
 
-fun parseHexColorOrNull(hex: String?): Color? {
-    if (hex.isNullOrBlank()) return null
-    return try {
-        val cleaned = hex.trim().removePrefix("#")
-        val colorInt = when (cleaned.length) {
-            6 -> (0xFF000000 or cleaned.toLong(16)).toInt()
-            8 -> cleaned.toLong(16).toInt()
-            else -> return null
-        }
-        Color(colorInt)
-    } catch (_: Exception) {
-        null
-    }
+private fun Long.toCustomColorOrNull(): Color? {
+    if (this == 0L) return null
+    return Color(this.toInt())
 }
 
 @Composable
@@ -116,93 +114,113 @@ fun MoneyTrackTheme(
         AppThemeMode.DARK -> true
     }
 
-    val baseAccent = parseHexColorOrNull(settings.customAccentHex)
-        ?: parseHexColorOrNull(settings.accentColor.startHex)
-        ?: if (useDark) Color(0xFFE2B86B) else Color(0xFF1F6E58)
+    val customAccent = settings.customAccentHex.toCustomColorOrNull()
+    val accentStart = customAccent ?: Color(settings.accentColor.startHex)
+    val accentEnd = customAccent?.copy(
+        red = (customAccent.red * 1.12f).coerceAtMost(1f),
+        green = (customAccent.green * 1.12f).coerceAtMost(1f),
+        blue = (customAccent.blue * 1.12f).coerceAtMost(1f)
+    ) ?: Color(settings.accentColor.endHex)
 
-    val customPrimaryText = parseHexColorOrNull(settings.customPrimaryTextHex)
-    val customSecondaryText = parseHexColorOrNull(settings.customSecondaryTextHex)
-    val customCardFill = parseHexColorOrNull(settings.customCardSurfaceHex)
+    val customPrimaryText = settings.customPrimaryTextHex.toCustomColorOrNull()
+    val customSecondaryText = settings.customSecondaryTextHex.toCustomColorOrNull()
+    val customCardFill = settings.customCardSurfaceHex.toCustomColorOrNull()
 
     val tokens = if (useDark) {
         GlassTokens(
-            canvasStart = Color(0xFF111214),
-            canvasEnd = Color(0xFF17181C),
+            bgTop = Color(0xFF111214),
+            bgMid = Color(0xFF141619),
+            bgBottom = Color(0xFF181A1E),
+            orbPrimary = accentStart.copy(alpha = 0.16f),
+            orbSecondary = accentEnd.copy(alpha = 0.12f),
+            orbTertiary = Color(0x14FFFFFF),
             cardFill = customCardFill ?: Color(0xCC1C1E22),
-            cardElevated = customCardFill?.copy(alpha = 0.94f) ?: Color(0xE625282D),
-            cardBorder = Color(0x1FFFFFFF),
-            highlightTop = Color(0x14FFFFFF),
-            pillFill = Color(0xFF26282D),
-            navBarFill = Color(0xEB191B1E),
-            navBarBorder = Color(0x24FFFFFF),
+            rowFill = customCardFill?.copy(alpha = 0.88f) ?: Color(0xD923262B),
+            sheetFill = customCardFill?.copy(alpha = 0.96f) ?: Color(0xF51E2025),
+            tabBarFill = Color(0xEB191B1F),
+            borderColor = Color(0x22FFFFFF),
+            shadowColor = Color(0x52000000),
+            topHighlight = Color(0x16FFFFFF),
             textPrimary = customPrimaryText ?: Color(0xFFF3F1EC),
-            textSecondary = customSecondaryText ?: Color(0xFF9E9B93),
-            accent = baseAccent,
-            accentSoft = baseAccent.copy(alpha = 0.18f),
-            positive = Color(0xFF4CC38A),
-            positiveSoft = Color(0xFF163326),
-            negative = Color(0xFFF07167),
-            negativeSoft = Color(0xFF3A1D1B),
-            warning = Color(0xFFF2B359),
-            warningSoft = Color(0xFF382A14),
+            textSecondary = customSecondaryText ?: Color(0xFFB5B0A6),
+            textMuted = customSecondaryText?.copy(alpha = 0.72f) ?: Color(0xFF837F77),
+            accentStart = accentStart,
+            accentEnd = accentEnd,
+            heroStart = accentStart.copy(alpha = 0.92f),
+            heroEnd = accentEnd.copy(alpha = 0.85f),
+            incomePillBg = Color(0xFF163326),
+            incomePillText = Color(0xFF4CC38A),
+            expensePillBg = Color(0xFF3A1D1B),
+            expensePillText = Color(0xFFF07167),
+            tileIncomeBg = Color(0xFF173024),
+            tileExpenseBg = Color(0xFF351C1A),
+            tileCardDueBg = Color(0xFF362814),
             isDark = true
         )
     } else {
         GlassTokens(
-            canvasStart = Color(0xFFF7F5F0),
-            canvasEnd = Color(0xFFF1EDE4),
-            cardFill = customCardFill ?: Color(0xEBFFFFFF),
-            cardElevated = customCardFill?.copy(alpha = 0.97f) ?: Color(0xF7FFFDF9),
-            cardBorder = Color(0x161A1916),
-            highlightTop = Color(0x99FFFFFF),
-            pillFill = Color(0xFFF0ECE1),
-            navBarFill = Color(0xF2FDFCF9),
-            navBarBorder = Color(0x1A1A1916),
+            bgTop = Color(0xFFF8F6F1),
+            bgMid = Color(0xFFF4F1EA),
+            bgBottom = Color(0xFFEEEAE0),
+            orbPrimary = accentStart.copy(alpha = 0.14f),
+            orbSecondary = accentEnd.copy(alpha = 0.11f),
+            orbTertiary = Color(0x14D4A24C),
+            cardFill = customCardFill ?: Color(0xECFFFFFF),
+            rowFill = customCardFill?.copy(alpha = 0.92f) ?: Color(0xF5FAF8F3),
+            sheetFill = customCardFill?.copy(alpha = 0.98f) ?: Color(0xFAFFFDF9),
+            tabBarFill = Color(0xF5FDFCF9),
+            borderColor = Color(0x181A1916),
+            shadowColor = Color(0x141A1916),
+            topHighlight = Color(0xB3FFFFFF),
             textPrimary = customPrimaryText ?: Color(0xFF1A1916),
-            textSecondary = customSecondaryText ?: Color(0xFF635F57),
-            accent = baseAccent,
-            accentSoft = baseAccent.copy(alpha = 0.14f),
-            positive = Color(0xFF1B7A56),
-            positiveSoft = Color(0xFFE2F4EC),
-            negative = Color(0xFFC84B31),
-            negativeSoft = Color(0xFFFBEAE6),
-            warning = Color(0xFFB86E14),
-            warningSoft = Color(0xFFFCF1E1),
+            textSecondary = customSecondaryText ?: Color(0xFF57534B),
+            textMuted = customSecondaryText?.copy(alpha = 0.75f) ?: Color(0xFF8A8479),
+            accentStart = accentStart,
+            accentEnd = accentEnd,
+            heroStart = accentStart,
+            heroEnd = accentEnd,
+            incomePillBg = Color(0xFFE2F4EC),
+            incomePillText = Color(0xFF166949),
+            expensePillBg = Color(0xFFFBEAE6),
+            expensePillText = Color(0xFFB83E27),
+            tileIncomeBg = Color(0xFFE6F5EE),
+            tileExpenseBg = Color(0xFFFCECE8),
+            tileCardDueBg = Color(0xFFFCF2E3),
             isDark = false
         )
     }
 
     val colorScheme = if (useDark) {
         darkColorScheme(
-            primary = tokens.accent,
-            onPrimary = Color(0xFF1A1408),
-            primaryContainer = tokens.accentSoft,
+            primary = tokens.accentStart,
+            onPrimary = Color(0xFF14120D),
+            primaryContainer = tokens.accentStart.copy(alpha = 0.22f),
             onPrimaryContainer = tokens.textPrimary,
             secondary = tokens.textSecondary,
-            background = tokens.canvasStart,
+            background = tokens.bgTop,
             onBackground = tokens.textPrimary,
             surface = tokens.cardFill,
             onSurface = tokens.textPrimary,
-            surfaceVariant = tokens.pillFill,
+            surfaceVariant = tokens.rowFill,
             onSurfaceVariant = tokens.textSecondary,
-            outline = tokens.cardBorder,
-            error = tokens.negative
+            outline = tokens.borderColor,
+            error = tokens.expensePillText
         )
     } else {
         lightColorScheme(
-            primary = tokens.accent,
+            primary = tokens.accentStart,
             onPrimary = Color.White,
-            primaryContainer = tokens.accentSoft,
+            primaryContainer = tokens.accentStart.copy(alpha = 0.14f),
             onPrimaryContainer = tokens.textPrimary,
             secondary = tokens.textSecondary,
-            background = tokens.canvasStart,
+            background = tokens.bgTop,
             onBackground = tokens.textPrimary,
             surface = tokens.cardFill,
             onSurface = tokens.textPrimary,
-            surfaceVariant = tokens.pillFill,
+            surfaceVariant = tokens.rowFill,
             onSurfaceVariant = tokens.textSecondary,
-            outline = tokens.cardBorder,
-            error = tokens.negative
+            outline = tokens.borderColor,
+            error = tokens.expensePillText
         )
     }
 
@@ -236,20 +254,20 @@ fun GlassCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val tokens = LocalGlassTokens.current
-    val fill = if (elevated) tokens.cardElevated else tokens.cardFill
+    val fill = if (elevated) tokens.sheetFill else tokens.cardFill
 
     Surface(
         modifier = modifier,
         shape = shape,
         color = fill,
-        border = BorderStroke(0.75.dp, tokens.cardBorder),
+        border = BorderStroke(0.75.dp, tokens.borderColor),
         shadowElevation = if (elevated) 2.dp else 0.dp
     ) {
         Box(
             modifier = Modifier
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(tokens.highlightTop, Color.Transparent)
+                        colors = listOf(tokens.topHighlight, Color.Transparent)
                     )
                 )
                 .padding(contentPadding),
@@ -267,5 +285,5 @@ fun Modifier.hairlineGlass(
     return this
         .clip(shape)
         .background(tokens.cardFill)
-        .border(borderWidth, tokens.cardBorder, shape)
+        .border(borderWidth, tokens.borderColor, shape)
 }
