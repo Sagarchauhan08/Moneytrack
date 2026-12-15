@@ -36,7 +36,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,8 +58,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moneytrack.core.util.CurrencyUtils
 import com.moneytrack.core.util.DateUtils
-import com.moneytrack.data.local.AccountEntity
-import com.moneytrack.data.local.PaymentMethod
 import com.moneytrack.data.local.TransactionEntity
 import com.moneytrack.data.local.TransactionType
 import com.moneytrack.domain.model.CategoryDefaults
@@ -96,7 +93,6 @@ fun DashboardScreen(
     onOpenCreditCards: () -> Unit
 ) {
     val tokens = LocalGlassTokens.current
-    val context = LocalContext.current
 
     val summary by viewModel.dashboardSummary.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -116,6 +112,7 @@ fun DashboardScreen(
 
     val mask = settings.isPrivacyMasked
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
+    val cardMap = remember(creditCards) { creditCards.associateBy { it.id } }
     val activeLoansCount = remember(loans) { loans.count { !it.isClosed } }
 
     val selectedDaySummary = daySummaries[selectedDate]
@@ -388,9 +385,23 @@ fun DashboardScreen(
             }
         } else {
             items(selectedDateTxs, key = { it.id }) { tx ->
+                val resolvedSourceName = when {
+                    tx.isCardBillSettlement -> {
+                        val bankName = accountMap[tx.accountId]?.name ?: "Bank"
+                        val cardName = cardMap[tx.creditCardId]?.cardName ?: "Card"
+                        "$bankName → $cardName"
+                    }
+                    tx.creditCardId != null -> {
+                        cardMap[tx.creditCardId]?.cardName ?: "Credit Card"
+                    }
+                    else -> {
+                        accountMap[tx.accountId]?.name ?: "Account"
+                    }
+                }
+
                 CalendarEntryRowCard(
                     tx = tx,
-                    accountName = accountMap[tx.accountId]?.name ?: "Account",
+                    accountName = resolvedSourceName,
                     isMasked = mask,
                     onEdit = {
                         editingTx = tx
@@ -736,7 +747,7 @@ fun CalendarEntryRowCard(
 }
 
 @Composable
-private fun ProfileEditorSheet(
+fun ProfileEditorSheet(
     currentName: String,
     currentPhotoPath: String,
     onSave: (String, String) -> Unit,
@@ -752,7 +763,9 @@ private fun ProfileEditorSheet(
     ) { uri: Uri? ->
         if (uri != null) {
             runCatching {
-                val destFile = File(context.filesDir, "profile_avatar.jpg")
+                val destFile = File(context.filesDir, "profile_avatar_${System.currentTimeMillis()}.jpg")
+                // Clean up older avatar files so internal storage stays tidy
+                context.filesDir.listFiles { f -> f.name.startsWith("profile_avatar") }?.forEach { it.delete() }
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     destFile.outputStream().use { output -> input.copyTo(output) }
                 }
