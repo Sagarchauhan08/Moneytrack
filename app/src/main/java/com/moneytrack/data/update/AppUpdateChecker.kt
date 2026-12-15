@@ -1,8 +1,16 @@
 package com.moneytrack.data.update
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -73,6 +81,103 @@ object AppUpdateChecker {
                 )
             }
         }
+
+    /**
+     * Downloads the APK directly inside the app's cache folder with progress callbacks (0f..1f),
+     * then launches Android's package installer without opening an external browser.
+     */
+    suspend fun downloadAndInstallApk(
+        context: Context,
+        release: AppReleaseInfo,
+        onProgress: (Float) -> Unit
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val downloadUrl = release.apkDownloadUrl
+            require(downloadUrl.isNotBlank()) { "No APK asset found in release ${release.tagName}." }
+
+            // Ensure Android permits this app to install unknown packages
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                withContext(Dispatchers.Main) {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(permIntent)
+                }
+                error("Please allow 'Install unknown apps' for MoneyTrack, then tap Download & Install again.")
+            }
+
+            // Follow GitHub release asset redirects cleanly
+            var currentUrl = downloadUrl
+            var connection: HttpURLConnection
+            var redirects = 0
+            while (true) {
+                connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "MoneyTrack-Android")
+                }
+                val responseCode = connection.responseCode
+                if (responseCode in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                        ?: error("Redirect location missing while downloading update.")
+                    connection.disconnect()
+                    currentUrl = location
+                    redirects++
+                    require(redirects <= 5) { "Too many redirects while downloading update." }
+                } else {
+                    break
+                }
+            }
+
+            require(connection.responseCode == HttpURLConnection.HTTP_OK) {
+                "Download failed (HTTP ${connection.responseCode})."
+            }
+
+            val totalBytes = connection.contentLengthLong
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            updatesDir.listFiles()?.forEach { it.delete() }
+            val apkFile = File(updatesDir, "MoneyTrack_${release.tagName}.apk")
+
+            connection.inputStream.use { input ->
+                FileOutputStream(apkFile).use { output ->
+                    val buffer = ByteArray(8 * 1024)
+                    var downloaded = 0L
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        if (totalBytes > 0L) {
+                            val pct = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                            withContext(Dispatchers.Main) { onProgress(pct) }
+                        }
+                    }
+                    output.flush()
+                }
+            }
+            connection.disconnect()
+
+            withContext(Dispatchers.Main) {
+                onProgress(1f)
+                val apkUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(installIntent)
+            }
+        }
+    }
 
     fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
         val remoteParts = remoteTag.removePrefix("v").removePrefix("V")
