@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface FinanceDao {
 
-    // ==================== ACCOUNTS ====================
     @Query("SELECT * FROM accounts ORDER BY id ASC")
     fun observeAllAccounts(): Flow<List<AccountEntity>>
 
@@ -31,7 +30,6 @@ interface FinanceDao {
     @Query("UPDATE accounts SET balance = balance + :delta WHERE id = :accountId")
     suspend fun adjustAccountBalance(accountId: Long, delta: Double)
 
-    // ==================== CATEGORIES ====================
     @Query("SELECT * FROM categories ORDER BY name ASC")
     fun observeAllCategories(): Flow<List<CategoryEntity>>
 
@@ -44,7 +42,6 @@ interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSubCategory(subCategory: SubCategoryEntity): Long
 
-    // ==================== TRANSACTIONS ====================
     @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
     fun observeAllTransactions(): Flow<List<TransactionEntity>>
 
@@ -71,21 +68,18 @@ interface FinanceDao {
     @Delete
     suspend fun deleteTransaction(transaction: TransactionEntity)
 
-    // Atomic insertion: prevents double-counting on Credit Card bill payments
     @Transaction
     suspend fun recordTransactionAtomic(tx: TransactionEntity) {
         insertTransaction(tx)
         applyBalanceImpact(tx, reverse = false)
     }
 
-    // Atomic deletion: cleanly reverses account/card balances
     @Transaction
     suspend fun deleteTransactionAtomic(tx: TransactionEntity) {
         applyBalanceImpact(tx, reverse = true)
         deleteTransaction(tx)
     }
 
-    // Atomic edit: reverses old balance impact and applies updated transaction
     @Transaction
     suspend fun updateTransactionAtomic(oldTx: TransactionEntity, newTx: TransactionEntity) {
         applyBalanceImpact(oldTx, reverse = true)
@@ -104,23 +98,18 @@ interface FinanceDao {
             }
             TransactionType.EXPENSE -> {
                 if (sourceAccount.type == AccountType.CREDIT_CARD) {
-                    // Card swipe increases unpaid card liability
                     adjustAccountBalance(tx.accountId, +tx.amount * sign)
                 } else {
-                    // Bank/Cash spend reduces liquid cash
                     adjustAccountBalance(tx.accountId, -tx.amount * sign)
                 }
             }
             TransactionType.TRANSFER -> {
-                // Deduct from source Bank/Cash
                 adjustAccountBalance(tx.accountId, -tx.amount * sign)
                 tx.toAccountId?.let { targetId ->
                     val targetAccount = getAccountById(targetId)
                     if (targetAccount?.type == AccountType.CREDIT_CARD) {
-                        // Paying Credit Card bill lowers card liability without adding a duplicate Expense
                         adjustAccountBalance(targetId, -tx.amount * sign)
                     } else {
-                        // Standard Bank-to-Bank transfer
                         adjustAccountBalance(targetId, +tx.amount * sign)
                     }
                 }
@@ -128,7 +117,6 @@ interface FinanceDao {
         }
     }
 
-    // ==================== LOANS & EMIs ====================
     @Query("SELECT * FROM loans ORDER BY isClosed ASC, nextDueDateMillis ASC")
     fun observeAllLoans(): Flow<List<LoanEntity>>
 
